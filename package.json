@@ -1,0 +1,33 @@
+{
+  "name": "erlang-shen",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Erlang Shen — Local-first AI Film & Video Creation Platform (Web + Microservices + Tauri v2 Desktop + Local Engine)",
+  "workspaces": [
+    "packages/*",
+    "services/api-gateway",
+    "services/auth-service",
+    "services/license-service",
+    "services/catalog-service",
+    "apps/web",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@erlangshen/web",
+    "dev:desktop": "npm run tauri:dev --workspace=@erlangshen/desktop",
+    "dev:gateway": "npm run dev --workspace=@erlangshen/api-gateway",
+    "dev:auth": "npm run dev --workspace=@erlangshen/auth-service",
+    "dev:license": "npm run dev --workspace=@erlangshen/license-service",
+    "dev:catalog": "npm run dev --workspace=@erlangshen/catalog-service",
+    "build:contracts": "npm run build --workspace=@erlangshen/contracts",
+    "build:services": "npm run build --workspace=@erlangshen/api-gateway && npm run build --workspace=@erlangshen/auth-service && npm run build --workspace=@erlangshen/license-service && npm run build --workspace=@erlangshen/catalog-service",
+    "build:web": "npm run build --workspace=@erlangshen/web",
+    "build:desktop": "npm run build --workspace=@erlangshen/desktop",
+    "test:services": "npm run test --workspace=@erlangshen/auth-service && npm run test --workspace=@erlangshen/license-service && npm run test --workspace=@erlangshen/catalog-service && npm run test --workspace=@erlangshen/api-gateway"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

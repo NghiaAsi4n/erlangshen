@@ -1,0 +1,567 @@
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { Hono } from "hono";
+import { z } from "zod";
+import { AuthStore, sanitizeWorkspaceMode } from "./store.js";
+import type { AuthTokens, UserProfile } from "@erlangshen/contracts";
+
+const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
+const ACCESS_TTL_SEC = 3600;
+
+export interface JwtPayload {
+  sub: string;
+  email: string;
+  role: "user" | "admin";
+  sid: string;
+}
+
+export function signAccessToken(payload: JwtPayload): string {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: ACCESS_TTL_SEC });
+}
+
+export function verifyAccessToken(token: string): JwtPayload | null {
+  try {
+    return jwt.verify(token, JWT_SECRET) as JwtPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function createAuthApp(store = new AuthStore()) {
+  const app = new Hono();
+
+  function getAuthUser(c: { req: { header: (name: string) => string | undefined } }) {
+    const authHeader = c.req.header("authorization") ?? "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) return null;
+    const payload = verifyAccessToken(token);
+    if (!payload) return null;
+    const user = store.users.get(payload.sub);
+    if (!user) return null;
+    return { user, payload };
+  }
+
+  function issueSessionTokens(
+    userId: string,
+    deviceLabel: string,
+    userAgent: string,
+    ipAddress: string,
+  ): { tokens: AuthTokens; user: UserProfile } {
+    const user = store.users.get(userId)!;
+    const refreshToken = `rt_${crypto.randomBytes(32).toString("hex")}`;
+    const session = store.createSession({
+      user_id: user.id,
+      refresh_token: refreshToken,
+      device_label: deviceLabel,
+      user_agent: userAgent,
+      ip_address: ipAddress,
+    });
+    const accessToken = signAccessToken({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      sid: session.id,
+    });
+    return {
+      tokens: {
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        token_type: "Bearer",
+        expires_in: ACCESS_TTL_SEC,
+      },
+      user: store.toPublicUser(user),
+    };
+  }
+
+  app.get("/health", (c) =>
+    c.json({ service: "auth-service", status: "ok", users: store.users.size, time: new Date().toISOString() }),
+  );
+
+  // Register 2-step with PIN
+  const registerInitSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8),
+    preferred_lang: z.enum(["en", "vi"]).optional(),
+    preferred_theme: z.enum(["light", "dark"]).optional(),
+  });
+
+  app.post("/auth/register/init", async (c) => {
+    const body = registerInitSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid registration payload", code: "INVALID_INPUT" }, 400);
+    if (store.findByEmail(body.data.email)) {
+      return c.json({ error: "Email is already registered", code: "EMAIL_EXISTS" }, 409);
+    }
+    const pin = store.createPin("register", body.data.email, {
+      password: body.data.password,
+      preferred_lang: body.data.preferred_lang ?? "vi",
+      preferred_theme: body.data.preferred_theme ?? "dark",
+    });
+    return c.json({
+      message: "Verification PIN issued",
+      email: pin.email,
+      expires_in_sec: 600,
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+    });
+  });
+
+  app.post("/auth/register/verify", async (c) => {
+    const body = z
+      .object({ email: z.string().email(), pin: z.string().length(6) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid verification input", code: "INVALID_INPUT" }, 400);
+    const challenge = store.getPin("register", body.data.email);
+    if (!challenge || challenge.code !== body.data.pin) {
+      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    }
+    const payload = challenge.payload as {
+      password: string;
+      preferred_lang: "en" | "vi";
+      preferred_theme: "light" | "dark";
+    };
+    const user = store.createUser({
+      email: challenge.email,
+      password: payload.password,
+      preferred_lang: payload.preferred_lang,
+      preferred_theme: payload.preferred_theme,
+    });
+    store.deletePin("register", challenge.email);
+    const issued = issueSessionTokens(
+      user.id,
+      "Web Browser",
+      c.req.header("user-agent") ?? "unknown",
+      c.req.header("x-forwarded-for") ?? "127.0.0.1",
+    );
+    return c.json({ ...issued.tokens, user: issued.user }, 201);
+  });
+
+  app.post("/auth/pin/resend", async (c) => {
+    const body = z
+      .object({
+        email: z.string().email(),
+        purpose: z.enum(["register", "forgot_password"]).default("register"),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid request", code: "INVALID_INPUT" }, 400);
+    const existing = store.getPin(body.data.purpose, body.data.email);
+    if (!existing) return c.json({ error: "No pending challenge found", code: "NOT_FOUND" }, 404);
+    const renewed = store.createPin(body.data.purpose, body.data.email, existing.payload);
+    return c.json({
+      message: "PIN resent",
+      expires_in_sec: 600,
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: renewed.code } : {}),
+    });
+  });
+
+  // Login / Logout / Refresh / Me
+  app.post("/auth/login", async (c) => {
+    const body = z
+      .object({ email: z.string().email(), password: z.string().min(1) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid credentials", code: "INVALID_INPUT" }, 400);
+    const user = store.findByEmail(body.data.email);
+    if (!user || !bcrypt.compareSync(body.data.password, user.password_hash)) {
+      return c.json({ error: "Incorrect email or password", code: "INVALID_CREDENTIALS" }, 401);
+    }
+    const issued = issueSessionTokens(
+      user.id,
+      "Web Browser",
+      c.req.header("user-agent") ?? "unknown",
+      c.req.header("x-forwarded-for") ?? "127.0.0.1",
+    );
+    return c.json({ ...issued.tokens, user: issued.user });
+  });
+
+  app.post("/auth/refresh", async (c) => {
+    const body = z.object({ refresh_token: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Missing refresh_token", code: "INVALID_INPUT" }, 400);
+    const session = store.findSessionByRefreshToken(body.data.refresh_token);
+    if (!session) return c.json({ error: "Invalid or revoked session", code: "INVALID_SESSION" }, 401);
+    const user = store.users.get(session.user_id);
+    if (!user) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
+    session.last_active_at = new Date().toISOString();
+    const accessToken = signAccessToken({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      sid: session.id,
+    });
+    return c.json({
+      access_token: accessToken,
+      refresh_token: body.data.refresh_token,
+      token_type: "Bearer",
+      expires_in: ACCESS_TTL_SEC,
+      user: store.toPublicUser(user),
+    });
+  });
+
+  app.post("/auth/logout", async (c) => {
+    const body = z.object({ refresh_token: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (body.success) {
+      const session = store.findSessionByRefreshToken(body.data.refresh_token);
+      if (session) store.revokeSession(session.id);
+    }
+    return c.json({ ok: true });
+  });
+
+  app.get("/auth/me", (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    return c.json({ user: store.toPublicUser(ctx.user) });
+  });
+
+  // Forgot password
+  app.post("/auth/forgot-password/init", async (c) => {
+    const body = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
+    const user = store.findByEmail(body.data.email);
+    if (!user) return c.json({ message: "If account exists, recovery PIN sent" });
+    const pin = store.createPin("forgot_password", user.email);
+    return c.json({
+      message: "Recovery PIN sent",
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+    });
+  });
+
+  app.post("/auth/forgot-password/verify-pin", async (c) => {
+    const body = z
+      .object({ email: z.string().email(), pin: z.string().length(6) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
+    const challenge = store.getPin("forgot_password", body.data.email);
+    if (!challenge || challenge.code !== body.data.pin) {
+      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    }
+    challenge.verified = true;
+    return c.json({ verified: true });
+  });
+
+  app.post("/auth/forgot-password/reset", async (c) => {
+    const body = z
+      .object({ email: z.string().email(), pin: z.string().length(6), new_password: z.string().min(8) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
+    const challenge = store.getPin("forgot_password", body.data.email);
+    if (!challenge || challenge.code !== body.data.pin) {
+      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    }
+    const user = store.findByEmail(body.data.email);
+    if (!user) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
+    store.updateUser(user.id, { password_hash: bcrypt.hashSync(body.data.new_password, 10) });
+    store.deletePin("forgot_password", user.email);
+    store.revokeAllUserSessions(user.id);
+    return c.json({ ok: true });
+  });
+
+  // Account setup, username & preferences
+  app.post("/auth/setup", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({
+        user_name: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),
+        display_name: z.string().min(1).max(80).optional(),
+        workspace_mode: z.enum(["personal", "team"]).optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid setup data", code: "INVALID_INPUT" }, 400);
+    if (store.isUsernameTaken(body.data.user_name, ctx.user.id)) {
+      return c.json({ error: "Username is already taken", code: "USERNAME_TAKEN" }, 409);
+    }
+    const updated = store.updateUser(ctx.user.id, {
+      user_name: body.data.user_name,
+      display_name: body.data.display_name ?? body.data.user_name,
+      workspace_mode: sanitizeWorkspaceMode(body.data.workspace_mode),
+      is_setup_completed: true,
+    })!;
+    return c.json({ user: store.toPublicUser(updated) });
+  });
+
+  app.get("/auth/username/check", (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const username = (c.req.query("user_name") ?? "").trim();
+    if (username.length < 3) return c.json({ available: false, reason: "too_short" });
+    return c.json({ available: !store.isUsernameTaken(username, ctx.user.id) });
+  });
+
+  app.post("/auth/username", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({ user_name: z.string().min(3).max(32), password: z.string().min(1) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
+    if (!bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
+      return c.json({ error: "Incorrect password", code: "INVALID_PASSWORD" }, 403);
+    }
+    if (store.isUsernameTaken(body.data.user_name, ctx.user.id)) {
+      return c.json({ error: "Username taken", code: "USERNAME_TAKEN" }, 409);
+    }
+    const updated = store.updateUser(ctx.user.id, { user_name: body.data.user_name })!;
+    return c.json({ user: store.toPublicUser(updated) });
+  });
+
+  app.put("/auth/preferences", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({
+        preferred_lang: z.enum(["en", "vi"]).optional(),
+        preferred_theme: z.enum(["light", "dark"]).optional(),
+        workspace_mode: z.enum(["personal", "team"]).optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid preferences", code: "INVALID_INPUT" }, 400);
+    const updated = store.updateUser(ctx.user.id, body.data)!;
+    return c.json({ user: store.toPublicUser(updated) });
+  });
+
+  // 5-step email change flow
+  app.post("/auth/email/change-start", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z.object({ password: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success || !bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
+      return c.json({ error: "Password verification failed", code: "INVALID_PASSWORD" }, 403);
+    }
+    const pin = store.createPin("change_email_current", ctx.user.email);
+    return c.json({
+      message: "Current email PIN sent",
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+    });
+  });
+
+  app.post("/auth/email/change-authorize", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z.object({ pin: z.string().length(6) }).safeParse(await c.req.json().catch(() => null));
+    const challenge = store.getPin("change_email_current", ctx.user.email);
+    if (!body.success || !challenge || challenge.code !== body.data.pin) {
+      return c.json({ error: "Invalid PIN", code: "INVALID_PIN" }, 400);
+    }
+    challenge.verified = true;
+    return c.json({ authorized: true });
+  });
+
+  app.post("/auth/email/change-init", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const current = store.getPin("change_email_current", ctx.user.email);
+    if (!current?.verified) return c.json({ error: "Current email not authorized", code: "NOT_AUTHORIZED" }, 403);
+    const body = z.object({ new_email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
+    if (store.findByEmail(body.data.new_email)) {
+      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
+    }
+    const pin = store.createPin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
+    return c.json({
+      message: "New email PIN sent",
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+    });
+  });
+
+  app.post("/auth/email/change-resend-new", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z.object({ new_email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
+    const pin = store.createPin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
+    return c.json({
+      message: "New email PIN resent",
+      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+    });
+  });
+
+  app.post("/auth/email/change-verify", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({ new_email: z.string().email(), pin: z.string().length(6) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
+    const challenge = store.getPin("change_email_new", body.data.new_email);
+    if (!challenge || challenge.code !== body.data.pin || challenge.payload?.user_id !== ctx.user.id) {
+      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    }
+    const oldEmail = ctx.user.email;
+    const updated = store.updateUser(ctx.user.id, { email: body.data.new_email })!;
+    store.deletePin("change_email_current", oldEmail);
+    store.deletePin("change_email_new", body.data.new_email);
+    return c.json({ user: store.toPublicUser(updated) });
+  });
+
+  // Sessions
+  app.get("/auth/sessions", (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const currentRefresh = c.req.header("x-refresh-token");
+    return c.json({ items: store.listUserSessions(ctx.user.id, currentRefresh) });
+  });
+
+  app.post("/auth/sessions/revoke", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({
+        session_id: z.string().optional(),
+        revoke_others: z.boolean().optional(),
+        current_refresh_token: z.string().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid payload", code: "INVALID_INPUT" }, 400);
+    if (body.data.revoke_others) {
+      const revoked = store.revokeAllUserSessions(ctx.user.id, body.data.current_refresh_token);
+      return c.json({ revoked_count: revoked });
+    }
+    if (body.data.session_id) {
+      const s = store.sessions.get(body.data.session_id);
+      if (!s || s.user_id !== ctx.user.id) return c.json({ error: "Session not found", code: "NOT_FOUND" }, 404);
+      store.revokeSession(s.id);
+      return c.json({ revoked_count: 1 });
+    }
+    return c.json({ error: "Specify session_id or revoke_others", code: "INVALID_INPUT" }, 400);
+  });
+
+  // Desktop Pairing Flow
+  app.post("/auth/desktop/flow", async (c) => {
+    const body = z
+      .object({
+        device_name: z.string().min(1).max(100),
+        platform: z.enum(["windows", "macos", "linux"]).default("windows"),
+        hwid: z.string().min(8).max(128),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid desktop flow request", code: "INVALID_INPUT" }, 400);
+    const flow = store.createDesktopFlow(body.data);
+    return c.json(
+      {
+        flow_id: flow.flow_id,
+        poll_token: flow.poll_token,
+        expires_at: flow.expires_at,
+      },
+      201,
+    );
+  });
+
+  app.get("/auth/desktop/flow/:id", (c) => {
+    const flow = store.desktopFlows.get(c.req.param("id"));
+    if (!flow) return c.json({ error: "Desktop flow not found", code: "NOT_FOUND" }, 404);
+    if (Date.parse(flow.expires_at) < Date.now() && flow.status === "pending") {
+      flow.status = "expired";
+    }
+    const { poll_token: _pt, issued_tokens: _it, ...pub } = flow;
+    return c.json({ flow: pub });
+  });
+
+  app.post("/auth/desktop/authorize", async (c) => {
+    const ctx = getAuthUser(c);
+    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({ flow_id: z.string().min(1), approve: z.boolean().default(true) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid authorize payload", code: "INVALID_INPUT" }, 400);
+    const flow = store.desktopFlows.get(body.data.flow_id);
+    if (!flow) return c.json({ error: "Desktop flow not found", code: "NOT_FOUND" }, 404);
+    if (Date.parse(flow.expires_at) < Date.now()) {
+      flow.status = "expired";
+      return c.json({ error: "Desktop flow expired", code: "FLOW_EXPIRED" }, 410);
+    }
+    if (!body.data.approve) {
+      flow.status = "denied";
+      return c.json({ status: "denied" });
+    }
+    const issued = issueSessionTokens(
+      ctx.user.id,
+      `Desktop: ${flow.device_name} (${flow.platform})`,
+      `ErlangShenDesktop/${flow.platform}`,
+      c.req.header("x-forwarded-for") ?? "127.0.0.1",
+    );
+    flow.status = "authorized";
+    flow.user_id = ctx.user.id;
+    flow.issued_tokens = {
+      access_token: issued.tokens.access_token,
+      refresh_token: issued.tokens.refresh_token,
+      user: issued.user,
+    };
+    return c.json({ status: "authorized", flow_id: flow.flow_id, device_name: flow.device_name });
+  });
+
+  app.get("/auth/desktop/flow/:id/status", (c) => {
+    const flow = store.desktopFlows.get(c.req.param("id"));
+    const pollToken = c.req.query("poll_token") ?? c.req.header("x-poll-token");
+    if (!flow || flow.poll_token !== pollToken) {
+      return c.json({ error: "Invalid flow or poll_token", code: "UNAUTHORIZED" }, 401);
+    }
+    if (Date.parse(flow.expires_at) < Date.now() && flow.status === "pending") {
+      flow.status = "expired";
+    }
+    if (flow.status === "authorized" && flow.issued_tokens) {
+      const result = flow.issued_tokens;
+      flow.issued_tokens = undefined; // One-time pickup
+      return c.json({ status: "authorized", ...result });
+    }
+    return c.json({ status: flow.status });
+  });
+
+  // Admin endpoints
+  function requireAdmin(c: { req: { header: (name: string) => string | undefined } }) {
+    const ctx = getAuthUser(c);
+    if (!ctx || ctx.user.role !== "admin") return null;
+    return ctx;
+  }
+
+  app.get("/admin/users", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const q = (c.req.query("q") ?? "").toLowerCase();
+    const items = Array.from(store.users.values())
+      .filter((u) => !q || u.email.includes(q) || (u.user_name ?? "").toLowerCase().includes(q))
+      .map((u) => store.toPublicUser(u));
+    return c.json({ items, total: items.length });
+  });
+
+  app.get("/admin/users/:id", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const user = store.users.get(c.req.param("id"));
+    if (!user) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
+    return c.json({ user: store.toPublicUser(user), sessions: store.listUserSessions(user.id) });
+  });
+
+  app.patch("/admin/users/:id", async (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const body = z
+      .object({
+        role: z.enum(["user", "admin"]).optional(),
+        display_name: z.string().max(80).optional(),
+        workspace_mode: z.enum(["personal", "team"]).optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid patch", code: "INVALID_INPUT" }, 400);
+    const updated = store.updateUser(c.req.param("id"), body.data);
+    if (!updated) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
+    return c.json({ user: store.toPublicUser(updated) });
+  });
+
+  app.post("/admin/users/:id/sessions/revoke-all", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const revoked = store.revokeAllUserSessions(c.req.param("id"));
+    return c.json({ revoked_count: revoked });
+  });
+
+  app.get("/admin/sessions", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const items = Array.from(store.sessions.values())
+      .filter((s) => !s.revoked_at)
+      .map(({ refresh_token_hash: _rh, ...pub }) => pub);
+    return c.json({ items, total: items.length });
+  });
+
+  app.post("/admin/sessions/:id/revoke", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const ok = store.revokeSession(c.req.param("id"));
+    if (!ok) return c.json({ error: "Session not found", code: "NOT_FOUND" }, 404);
+    return c.json({ ok: true });
+  });
+
+  return app;
+}

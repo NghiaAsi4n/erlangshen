@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+out/
+target/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.data/
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db

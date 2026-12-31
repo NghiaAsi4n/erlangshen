@@ -19,13 +19,13 @@ This skill records every visual, architectural, and operational bug encountered 
 - **Artwork-first before touching logo code:** Never invent a new logo directly in `ErlangLogoMark.tsx` or `PrismLogo3D.tsx`. Generate multiple visual concept boards first (via `/design-atlas` `brandkit` + `design`) and wait for explicit user approval.
 - **No silver/chrome 3D plastic extrusions:** Never build `ExtrudeGeometry` slabs with brushed silver/metallic materials or generic 3-stroke tridents — they read as cheap plastic or generic AI slop.
 - **Strict monochrome palette cohesion:** The site is pure B&W cinema (`#000000` void black, `#EAE6DC` archival ivory, `#f2f2ee` warm paper). Do **not** introduce saturated gold/yellow (`#C49A45`) or neon accents onto the emblem — keep the mark `#EAE6DC` on dark backgrounds and `#000000` ink on light paper.
-- **Exact mathematical alignment for Euclidean geometry (`PrismLogo3D.tsx`):**
-  - Derive every tangent rail and compass circle from the exact SVG-to-world conversion factor (`UNIT = (SVG_SCALE / CANVAS_SIZE) * PLANE_SIZE`) so lines lock onto real emblem vertices (`spearTopY`, `bladeOuterX`, `hornY`, `eyeOuterX`) with `0px` drift.
-  - Align the page's horizontal crosshair (`top-1/2` in `apps/web/src/app/page.tsx`) dead-center with the emblem's axis. Never leave mismatched horizontal lines (`top-[54%]` vs center `50%`).
-  - Keep Z-separation minimal (`±0.05`) and pointer tilt restrained (`±0.09 rad` max, dead-level at rest) so orthogonal lines never look crooked.
-- **Zero visual clutter on the Euclidean plate:**
-  - Do **not** add 72-tick watch dials, large intersection bullet dots, diagonal zebra-stripe hatching (`sin((u+v)*260)`), cheesy center glow orbs, or floating text labels (`Φ 1.618`, `AXIS · I / II`).
-  - Keep only exact tangent rails, generating compass circles, a subtle GLSL anamorphic light-sweep, engraved hairline center cut, and ultra-fine 35mm grain (`<= 0.035`).
+- **Approved Brand Intro logo treatment — Option 8C (Eclipse Light Blade) + Optical Blueprint Coordinate System (`PrismLogo3D.tsx`):**
+  - **Zero concentric circles / watch dials:** Never wrap the emblem in concentric Euclidean circles or 12/72-tick circular dials (they read as dated AI slop). Only strictly localized open tangent arcs (~44°) hugging the crescent Bezier curves and iris are allowed.
+  - **Authentic mathematical coordinate blueprint:** Build 3-tier CAD/optical geometry locked 1:1 to real Concept 3 SVG vertices (`y = ±1.00`, `x = ±0.69`, horns `±0.35, ±0.66`, inner notch `±0.23, ±0.13`, eye `±0.205, ±0.41`, iris `Ø 27`), complete with right/bottom Vernier coordinate scales, architectural `200.0 U × 138.0 U` dimensions, structural diamond chords, vertex `+` crosshairs, and 45° leader callouts with real coordinates (`P1 (0.35, 0.66)`, `IRIS Ø 27`, `BEZIER R69`, `EYE 41×82`, `AXIS · 26.5°`).
+  - **Synchronized 8C Chiaroscuro illumination:** Compute bevel normals from a multi-radius blurred heightmap, slice a diagonal eclipse slit-beam (`26.5°`) through the Third Eye with a subtle Roger Deakins iris catchlight (`(0.092, 0.092)`), and drive all 3 line tiers + 2048px coordinate annotation texture from the exact same `uSlitShift` light field with smooth `radialFade`.
+  - Align the page's horizontal crosshair (`top-1/2` in `apps/web/src/app/page.tsx`) dead-center with the emblem's axis, and keep pointer tilt restrained (`±0.085 rad` max, dead-level at rest).
+- **Zero visual clutter on the emblem stage:**
+  - Do **not** add 72-tick watch dials, concentric rings, large intersection bullet dots, diagonal zebra-stripe hatching (`sin((u+v)*260)`), cheesy center glow orbs, or fake mystical labels (`Φ 1.618`, `AXIS · I / II`). Only authentic geometric coordinates of the logo are permitted, with ultra-fine 35mm grain (`<= 0.035`).
 - **Three.js API pitfall:** `THREE.ShapeGeometry` requires `THREE.Shape`, never `THREE.Path`. Always dispose textures, geometries, materials, and `WebGLRenderer` on unmount, and respect `prefers-reduced-motion`.
 
 ---

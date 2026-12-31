@@ -577,7 +577,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="relative mx-auto h-[280px] w-[280px] sm:h-[340px] sm:w-[340px] lg:col-span-6 lg:h-[420px] lg:w-[420px]">
+            <div className="relative mx-auto h-[320px] w-[320px] sm:h-[400px] sm:w-[400px] lg:col-span-6 lg:h-[510px] lg:w-[510px]">
               <PrismLogo3D scrollProgress={scrollProgress} />
             </div>
           </div>

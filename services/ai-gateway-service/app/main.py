@@ -1,13 +1,32 @@
 import asyncio
 import base64
+import hmac
 import importlib.util
 import os
 import tempfile
 import time
 from typing import Literal
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+
+DEV_INTERNAL_SECRET = "erlang_shen_internal_mesh_secret"  # mirrors packages/contracts/src/server.ts
+IS_DEV = os.getenv("NODE_ENV") in ("development", "test")
+
+
+def _load_internal_secret() -> str:
+    value = os.getenv("INTERNAL_SERVICE_SECRET", "").strip()
+    if IS_DEV:
+        return value or DEV_INTERNAL_SECRET
+    if len(value) < 32 or value == DEV_INTERNAL_SECRET:
+        raise RuntimeError(
+            "INTERNAL_SERVICE_SECRET must be set to a private random value of at least 32 characters "
+            "(or set NODE_ENV=development for local work)."
+        )
+    return value
+
+
+INTERNAL_SECRET = _load_internal_secret()
 
 app = FastAPI(title="Erlang Shen AI Gateway Service", version="0.1.0")
 
@@ -105,45 +124,52 @@ class VoiceSynthesizeRequest(BaseModel):
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
-def _check_entitlement_if_possible(user_id: str | None, feature: str) -> None:
-    if not user_id:
-        return
-    license_url = os.getenv("LICENSE_SERVICE_URL")
-    if not license_url:
-        return
-    try:
-        res = httpx.post(
-            f"{license_url}/internal/entitlements/check",
-            json={"user_id": user_id, "feature": feature},
-            timeout=2.5,
-        )
-        if res.status_code == 403:
-            raise HTTPException(status_code=403, detail=f"Current plan does not include {feature}")
-    except HTTPException:
-        raise
-    except Exception:
-        # Allow standalone runs when license-service is unreachable
-        pass
+def require_user(
+    x_user_id: str | None = Header(default=None),
+    x_internal_service_secret: str | None = Header(default=None),
+) -> str:
+    """Accept only requests vouched for by api-gateway, which verified the user's JWT."""
+    supplied = (x_internal_service_secret or "").encode("utf-8")
+    if not x_user_id or not hmac.compare_digest(supplied, INTERNAL_SECRET.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Sign in to use AI features")
+    return x_user_id
 
 
-def _consume_quota_if_possible(user_id: str | None, credits: int, action: str) -> None:
-    if not user_id:
-        return
+def _license_post(path: str, payload: dict) -> httpx.Response | None:
+    """Call license-service. Returns None only when dev mode runs without one configured."""
     license_url = os.getenv("LICENSE_SERVICE_URL")
     if not license_url:
-        return
+        if IS_DEV:
+            return None
+        raise HTTPException(status_code=503, detail="License service is not configured")
     try:
-        res = httpx.post(
-            f"{license_url}/internal/quota/consume",
-            json={"user_id": user_id, "credits": credits, "action": action},
+        return httpx.post(
+            f"{license_url}{path}",
+            json=payload,
+            headers={"x-internal-service-secret": INTERNAL_SECRET},
             timeout=2.5,
         )
-        if res.status_code == 402:
-            raise HTTPException(status_code=402, detail="Monthly AI quota exceeded")
-    except HTTPException:
-        raise
-    except Exception:
-        pass
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="License service is unavailable") from exc
+
+
+def _check_entitlement(user_id: str, feature: str) -> None:
+    res = _license_post("/internal/entitlements/check", {"user_id": user_id, "feature": feature})
+    if res is None or res.status_code == 200:
+        return
+    # A refused service call is also a 403, so tell the two apart by the response body
+    if res.status_code == 403 and "allowed" in res.json():
+        raise HTTPException(status_code=403, detail=f"Current plan does not include {feature}")
+    raise HTTPException(status_code=503, detail="Could not verify plan entitlements")
+
+
+def _consume_quota(user_id: str, credits: int, action: str) -> None:
+    res = _license_post("/internal/quota/consume", {"user_id": user_id, "credits": credits, "action": action})
+    if res is None or res.status_code == 200:
+        return
+    if res.status_code == 402:
+        raise HTTPException(status_code=402, detail="Monthly AI quota exceeded")
+    raise HTTPException(status_code=503, detail="Could not verify AI quota")
 
 
 def _try_live_gemini(prompt: str) -> tuple[str | None, str]:
@@ -153,7 +179,8 @@ def _try_live_gemini(prompt: str) -> tuple[str | None, str]:
     model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
     try:
         r = httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": gemini_key},
             json={
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0.7},
@@ -301,7 +328,7 @@ def list_presets():
 @app.post("/ai/script/generate", response_model=ScriptGenerateResponse)
 def generate_script(
     req: ScriptGenerateRequest,
-    x_user_id: str | None = Header(default=None),
+    user_id: str = Depends(require_user),
 ):
     model = os.getenv("AI_DEFAULT_MODEL", "gemini-4-hydrogen")
     preset = next((p for p in NARRATIVE_PRESETS if p["id"] == req.preset_id), None)
@@ -312,7 +339,7 @@ def generate_script(
         SceneInput(index=3, start_ms=28000, end_ms=45000, summary="Climax & resolution"),
     ]
     credits = max(5, len(scenes) * 3)
-    _consume_quota_if_possible(x_user_id, credits, "script_generate")
+    _consume_quota(user_id, credits, "script_generate")
 
     scene_lines = "\n".join(
         f"- Scene {s.index:02d} ({s.start_ms/1000:.1f}s-{s.end_ms/1000:.1f}s): {s.summary} {s.transcript}".strip()
@@ -362,13 +389,13 @@ def generate_script(
 @app.post("/ai/voice/synthesize")
 def synthesize_voice(
     req: VoiceSynthesizeRequest,
-    x_user_id: str | None = Header(default=None),
+    user_id: str = Depends(require_user),
 ):
     if req.provider == "vbee":
-        _check_entitlement_if_possible(x_user_id, "vbeeVoiceover")
+        _check_entitlement(user_id, "vbeeVoiceover")
     words = max(1, len(req.text.split()))
     credits = max(2, words // 20)
-    _consume_quota_if_possible(x_user_id, credits, "voice_synthesize")
+    _consume_quota(user_id, credits, "voice_synthesize")
     est_duration_ms = int((words / 2.6) * 1000 / req.speed)
 
     mode = "offline-mock"

@@ -118,8 +118,14 @@ Key environment variables:
 
 | Variable | Description |
 | :--- | :--- |
-| `JWT_SECRET` | **Required in production.** Signing key shared between `api-gateway` and downstream services. |
-| `INTERNAL_SERVICE_SECRET` | Shared secret for internal service-to-service calls. |
+| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode returns PINs in API responses and seeds public accounts. |
+| `JWT_SECRET` | **Required in production** (min 32 characters, not the dev default). Verified by every Node service. |
+| `INTERNAL_SERVICE_SECRET` | **Required in production** (same rules). Authenticates `/internal/*` routes and the user id the gateway passes to `ai-gateway-service`. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on an empty store outside development. |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed by the gateway. Defaults to the local web and desktop apps. |
+| `TRUST_PROXY` | Set to `true` behind a reverse proxy that appends `X-Forwarded-For`; otherwise all clients share one rate limit. |
+| `HOST` | Interface a Node service listens on (default `127.0.0.1`). |
+| `ERLANGSHEN_ENGINE_TOKEN` | Optional override for the local engine token (see below). |
 | `DATABASE_URL` | PostgreSQL connection string (each service isolates data into its own schema). |
 | `REDIS_URL` | Redis connection string for OTP PINs, `desktop_flow` TTL tokens, and rate limiting. |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
@@ -187,6 +193,8 @@ npm run tauri:build --workspace=@erlangshen/desktop
 
 ### 5. Local Media Engine CLI
 
+Every engine route except `/health` requires an `x-engine-token` header. The engine creates the token on first start in `%APPDATA%\ErlangShen\engine-token` (`~/ErlangShen/engine-token` elsewhere) and the desktop app reads it from there. To use the engine from the browser preview (`npm run dev --workspace=@erlangshen/desktop`), put the same value in `apps/desktop/.env.local` as `VITE_ENGINE_TOKEN`.
+
 ```bash
 cd apps/local-engine
 python cli.py health
@@ -232,11 +240,13 @@ Run the live end-to-end integration suite (spawns all 5 microservices + local en
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-e2e.ps1
 ```
 
+If a stack is already running, add `-PortOffset 10000` to test beside it.
+
 ---
 
 ## Production Deployment Checklist
 
-1. Replace default `JWT_SECRET`, `INTERNAL_SERVICE_SECRET`, and PostgreSQL credentials in `.env`.
+1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and `POSTGRES_PASSWORD`, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
 2. Set `NODE_ENV=production` so `dev_pin` is omitted from registration and password recovery responses and wire an SMTP/transactional email provider for OTP delivery.
 3. Terminate TLS (HTTPS) at your edge proxy / load balancer (Cloudflare, Nginx, or Caddy) in front of `api-gateway` (`:8080`) and `web` (`:3000`).
 4. Configure `GEMINI_API_KEY` / `OPENAI_API_KEY` and `VBEE_API_TOKEN` for live script generation and TTS synthesis.
@@ -244,7 +254,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-e2e.ps1
 
 ### Seeded Development Accounts
 
-When running in non-production environments with an empty store:
+Only with `NODE_ENV=development` and an empty store:
 - **User**: `demo@erlangshen.app` / `Demo@123456`
 - **Admin**: `admin@erlangshen.app` / `Admin@123456`
 

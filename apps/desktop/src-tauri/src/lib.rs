@@ -4,11 +4,28 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn projects_dir() -> PathBuf {
+fn app_data_dir() -> PathBuf {
     let base = env::var("APPDATA")
         .or_else(|_| env::var("HOME"))
         .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(base).join("ErlangShen").join("projects")
+    PathBuf::from(base).join("ErlangShen")
+}
+
+fn projects_dir() -> PathBuf {
+    app_data_dir().join("projects")
+}
+
+/// Secret the local engine writes on startup; required on every engine call except /health.
+#[tauri::command]
+fn get_engine_token() -> Result<String, String> {
+    if let Ok(token) = env::var("ERLANGSHEN_ENGINE_TOKEN") {
+        if !token.trim().is_empty() {
+            return Ok(token.trim().to_string());
+        }
+    }
+    fs::read_to_string(app_data_dir().join("engine-token"))
+        .map(|t| t.trim().to_string())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -37,8 +54,11 @@ fn open_external_url(url: String) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Only http/https URLs are allowed".to_string());
     }
+    // No shell involved: cmd.exe would interpret `&` and friends inside the URL
     #[cfg(target_os = "windows")]
-    let status = Command::new("cmd").args(["/C", "start", "", &url]).status();
+    let status = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .status();
     #[cfg(target_os = "macos")]
     let status = Command::new("open").arg(&url).status();
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -95,7 +115,11 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output 
 fn pick_save_path(default_name: String) -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
-        let safe_name = default_name.replace('\'', "");
+        // PowerShell also accepts typographic quotes as string delimiters, so allowlist instead
+        let safe_name: String = default_name
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-' | '(' | ')'))
+            .collect();
         let script = format!(
             r#"
 Add-Type -AssemblyName System.Windows.Forms
@@ -186,6 +210,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_machine_hwid,
+            get_engine_token,
             open_external_url,
             pick_video_file,
             pick_save_path,

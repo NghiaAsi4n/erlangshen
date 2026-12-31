@@ -13,9 +13,10 @@ import {
   type PlanTier,
   type SubscriptionRecord,
 } from "@erlangshen/contracts";
+import { isDevMode, RateLimiter, requireSecret, safeEqual } from "@erlangshen/contracts/server";
 
-const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
-const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET ?? "erlang_shen_internal_dev_secret_2026";
+const JWT_SECRET = requireSecret("JWT_SECRET");
+const INTERNAL_SECRET = requireSecret("INTERNAL_SERVICE_SECRET");
 const VIETQR_BANK_BIN = process.env.VIETQR_BANK_BIN ?? "970422"; // MB Bank default bin
 const VIETQR_BANK_NAME = process.env.VIETQR_BANK_NAME ?? "MB Bank (VietQR)";
 const VIETQR_ACCOUNT_NO = process.env.VIETQR_ACCOUNT_NO ?? "0369000123456";
@@ -26,10 +27,8 @@ interface AuthContext {
   role: "user" | "admin";
 }
 
+// Identity comes only from the signed token; x-user-* headers are never trusted here.
 function extractAuth(c: { req: { header: (k: string) => string | undefined } }): AuthContext | null {
-  const gwUserId = c.req.header("x-user-id");
-  const gwRole = c.req.header("x-user-role") as "user" | "admin" | undefined;
-  if (gwUserId) return { userId: gwUserId, role: gwRole ?? "user" };
   const auth = c.req.header("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
@@ -188,6 +187,7 @@ export class LicenseStore {
 
 export function createLicenseApp(store = new LicenseStore()) {
   const app = new Hono();
+  const orderCreation = new RateLimiter(10, 60 * 60_000);
 
   app.get("/health", (c) =>
     c.json({
@@ -243,7 +243,7 @@ export function createLicenseApp(store = new LicenseStore()) {
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid plan selection", code: "INVALID_INPUT" }, 400);
-    if (process.env.NODE_ENV === "production" && auth.role !== "admin" && body.data.plan !== "free") {
+    if (!isDevMode() && auth.role !== "admin" && body.data.plan !== "free") {
       return c.json(
         { error: "Use /auth/checkout/orders to upgrade in production", code: "CHECKOUT_REQUIRED" },
         402,
@@ -264,8 +264,11 @@ export function createLicenseApp(store = new LicenseStore()) {
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid checkout request", code: "INVALID_INPUT" }, 400);
+    if (!orderCreation.hit(auth.userId)) {
+      return c.json({ error: "Too many checkout orders, try again later", code: "RATE_LIMITED" }, 429);
+    }
     const order = store.createOrder(auth.userId, body.data.plan, body.data.billing_cycle);
-    return c.json({ order, sandbox_mode: process.env.NODE_ENV !== "production" }, 201);
+    return c.json({ order, sandbox_mode: isDevMode() }, 201);
   });
 
   app.get("/auth/checkout/orders", (c) => {
@@ -292,19 +295,19 @@ export function createLicenseApp(store = new LicenseStore()) {
 
   app.post("/auth/checkout/orders/:id/confirm", (c) => {
     const auth = extractAuth(c);
-    const internalHeader = c.req.header("x-internal-service-secret");
-    const isInternal = internalHeader === INTERNAL_SECRET;
+    const isInternal = safeEqual(c.req.header("x-internal-service-secret"), INTERNAL_SECRET);
     const order = store.orders.get(c.req.param("id"));
     if (!order) return c.json({ error: "Order not found", code: "NOT_FOUND" }, 404);
     if (!isInternal) {
       if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-      if (process.env.NODE_ENV === "production" && auth.role !== "admin") {
+      if (!isDevMode() && auth.role !== "admin") {
         return c.json({ error: "Webhook or admin confirmation required", code: "FORBIDDEN" }, 403);
       }
       if (order.user_id !== auth.userId && auth.role !== "admin") {
         return c.json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
       }
     }
+    if (order.status === "pending" && Date.parse(order.expires_at) < Date.now()) order.status = "expired";
     if (order.status === "canceled" || order.status === "expired") {
       return c.json({ error: `Order is already ${order.status}`, code: "ORDER_INVALID_STATE" }, 409);
     }
@@ -361,7 +364,7 @@ export function createLicenseApp(store = new LicenseStore()) {
       return c.json({ device: existing });
     }
     const activeCount = store.listUserDevices(auth.userId).filter((d) => d.status === "active").length;
-    if (sub.max_workstations > 0 && activeCount >= sub.max_workstations) {
+    if (activeCount >= sub.max_workstations) {
       return c.json(
         { error: "Workstation limit reached for your plan", code: "WORKSTATION_LIMIT_REACHED" },
         403,
@@ -394,6 +397,14 @@ export function createLicenseApp(store = new LicenseStore()) {
     }
     device.status = "revoked";
     return c.json({ device });
+  });
+
+  // Service-to-service routes require the shared secret even inside the private network
+  app.use("/internal/*", async (c, next) => {
+    if (!safeEqual(c.req.header("x-internal-service-secret"), INTERNAL_SECRET)) {
+      return c.json({ error: "Internal access only", code: "FORBIDDEN" }, 403);
+    }
+    await next();
   });
 
   // Internal entitlement check

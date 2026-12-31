@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -12,18 +13,68 @@ import time
 import uuid
 from pathlib import Path
 from typing import Literal
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 
 app = FastAPI(title="Erlang Shen Local Media & ASR Engine", version="0.1.0")
+
+ALLOWED_ORIGINS = [
+    "http://localhost:1420",
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+]
+
+
+def app_data_dir() -> Path:
+    base = os.getenv("APPDATA") or os.getenv("HOME") or "."
+    return Path(base) / "ErlangShen"
+
+
+def load_engine_token() -> str:
+    """Per-user secret shared with the desktop app through a file only that user can read."""
+    from_env = os.getenv("ERLANGSHEN_ENGINE_TOKEN", "").strip()
+    if from_env:
+        return from_env
+    path = app_data_dir() / "engine-token"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(secrets.token_urlsafe(32))
+    except FileExistsError:
+        pass
+    token = path.read_text(encoding="utf-8").strip()
+    if not token:
+        raise RuntimeError(f"Engine token file is empty; delete it and restart: {path}")
+    return token
+
+
+ENGINE_TOKEN = load_engine_token()
+
+
+@app.middleware("http")
+async def require_engine_token(request: Request, call_next):
+    """Any web page can reach loopback, so everything except /health needs the token."""
+    if request.url.path != "/health":
+        supplied = request.headers.get("x-engine-token", "").encode("utf-8")
+        if not secrets.compare_digest(supplied, ENGINE_TOKEN.encode("utf-8")):
+            return JSONResponse({"detail": "Missing or invalid engine token"}, status_code=401)
+    return await call_next(request)
+
+
+# Added last so they run first: preflights are answered and 401s still carry CORS headers.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type", "x-engine-token"],
 )
+# Rejects DNS-rebinding requests, which arrive with an attacker-controlled Host.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
@@ -41,8 +92,7 @@ def projects_dir() -> Path:
     custom = os.getenv("ERLANGSHEN_PROJECTS_DIR")
     if custom:
         return Path(custom)
-    base = os.getenv("APPDATA") or os.getenv("HOME") or "."
-    return Path(base) / "ErlangShen" / "projects"
+    return app_data_dir() / "projects"
 
 
 def detect_hw_encoders() -> list[str]:
@@ -162,6 +212,16 @@ class ExportRequest(BaseModel):
     prefer_hwaccel: bool = True
     async_job: bool = False
 
+    @field_validator("output_path")
+    @classmethod
+    def _output_must_be_a_video_file(cls, value: str) -> str:
+        # ffmpeg reads a leading "-" as an option and "scheme:" as a protocol, and runs with -y
+        if value.startswith("-") or re.match(r"^[A-Za-z][A-Za-z0-9+.\-]+:", value):
+            raise ValueError("output_path must be a plain file path")
+        if Path(value).suffix.lower() not in {".mp4", ".mov", ".mkv"}:
+            raise ValueError("output_path must end in .mp4, .mov or .mkv")
+        return value
+
 
 class EsProjectPayload(BaseModel):
     schema_version: Literal["1.0.0"] = "1.0.0"
@@ -191,8 +251,6 @@ def health():
         "whisper_available": has_module("faster_whisper") or has_module("whisper") or has_binary("whisper"),
         "hw_encoders": hw,
         "recommended_encoder": next((e for e in ["h264_nvenc", "h264_videotoolbox", "h264_qsv", "h264_vaapi", "libx264"] if e in hw), "libx264"),
-        "projects_dir": str(projects_dir()),
-        "cwd": os.getcwd(),
     }
 
 
@@ -475,6 +533,8 @@ def export_timeline(project_id: str, req: ExportRequest):
         )
     if not Path(req.source_path).exists():
         raise HTTPException(status_code=404, detail=f"Source video not found: {req.source_path}")
+    if Path(req.output_path).resolve() == Path(req.source_path).resolve():
+        raise HTTPException(status_code=400, detail="Output path must differ from the source video")
 
     if req.async_job:
         job_id = f"job_{uuid.uuid4().hex[:10]}"

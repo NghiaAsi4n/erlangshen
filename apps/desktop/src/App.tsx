@@ -28,6 +28,28 @@ import type {
 const API_BASE = "http://localhost:8080/api/v1";
 const WEB_BASE = "http://localhost:3000";
 const LOCAL_ENGINE = "http://127.0.0.1:18920";
+
+async function readEngineToken(): Promise<string> {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<string>("get_engine_token");
+  } catch {
+    // Browser preview has no native bridge; opt in through apps/desktop/.env.local
+    return (import.meta.env.DEV && import.meta.env.VITE_ENGINE_TOKEN) || "";
+  }
+}
+
+/** Reads the token per call because the engine may create it after the app has started. */
+async function engineFetch(path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = { "x-engine-token": await readEngineToken() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`${LOCAL_ENGINE}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
 const PROJECTS_STORAGE_KEY = "erlangshen_desktop_projects_v1";
 const TOKEN_STORAGE_KEY = "erlangshen_desktop_token";
 const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
@@ -469,11 +491,7 @@ export function App() {
   async function ingestYoutube() {
     const url = (activeChat.youtubeUrl ?? "").trim();
     if (!url || !engine.online) return;
-    const res = await fetch(`${LOCAL_ENGINE}/projects/ingest/youtube`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, download: false }),
-    });
+    const res = await engineFetch("/projects/ingest/youtube", { url, download: false });
     if (res.ok) {
       const data = (await res.json()) as {
         title?: string;
@@ -566,10 +584,9 @@ export function App() {
 
   async function runSceneBreakdown() {
     if (!engine.online) return;
-    const res = await fetch(`${LOCAL_ENGINE}/projects/${activeProject.id}/scenes`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_path: activeChat.videoPath, threshold: sceneThreshold }),
+    const res = await engineFetch(`/projects/${activeProject.id}/scenes`, {
+      video_path: activeChat.videoPath,
+      threshold: sceneThreshold,
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -596,7 +613,11 @@ export function App() {
         custom_prompt: customPrompt,
       }),
     });
-    if (!res.ok) throw new Error("Không thể kết nối AI Gateway (:8080)");
+    if (res.status === 401) throw new Error("Hãy đăng nhập để dùng tính năng AI.");
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { detail?: string; error?: string };
+      throw new Error(err.detail ?? err.error ?? "Không thể kết nối AI Gateway (:8080)");
+    }
     const data = (await res.json()) as {
       full_script: string;
       lines: unknown[];
@@ -649,56 +670,59 @@ export function App() {
     const cfg = activeChat.exportSettings ?? DEFAULT_EXPORT;
     setExportProgress(0);
     setExportStatus("Đang khởi tạo FFmpeg render job...");
-    const res = await fetch(`${LOCAL_ENGINE}/projects/${activeProject.id}/export`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source_path: activeChat.videoPath,
-        output_path: cfg.outputPath || `${activeProject.id}_final.mp4`,
-        resolution: cfg.resolution,
-        audio_ducking: cfg.audioDucking,
-        narration_volume: cfg.narrationVolume,
-        async_job: true,
-        clips: activeChat.scenes.filter((s) => s.selected).map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms })),
-      }),
+    const res = await engineFetch(`/projects/${activeProject.id}/export`, {
+      source_path: activeChat.videoPath,
+      output_path: cfg.outputPath || `${activeProject.id}_final.mp4`,
+      resolution: cfg.resolution,
+      audio_ducking: cfg.audioDucking,
+      narration_volume: cfg.narrationVolume,
+      async_job: true,
+      clips: activeChat.scenes.filter((s) => s.selected).map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms })),
     });
     const data = (await res.json().catch(() => ({}))) as {
       job_id?: string;
-      stream_url?: string;
-      detail?: string;
+      detail?: unknown;
     };
     if (!res.ok || !data.job_id) {
       setExportProgress(null);
-      setExportStatus(data.detail ?? "Export thất bại");
+      // Validation errors carry a list of objects rather than a message
+      setExportStatus(typeof data.detail === "string" ? data.detail : "Export thất bại: kiểm tra lại đường dẫn và cảnh đã chọn");
       return;
     }
-    const es = new EventSource(`${LOCAL_ENGINE}${data.stream_url ?? `/jobs/${data.job_id}/stream`}`);
-    es.onmessage = (ev) => {
+    await followExportJob(data.job_id);
+  }
+
+  /** Polls instead of using EventSource, which cannot send the engine token header. */
+  async function followExportJob(jobId: string) {
+    let failures = 0;
+    while (failures < 5) {
       try {
-        const job = JSON.parse(ev.data) as {
+        const res = await engineFetch(`/jobs/${jobId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const job = (await res.json()) as {
           status: string;
           progress_pct: number;
           output_path?: string;
           encoder?: string;
           error?: string;
         };
+        failures = 0;
         setExportProgress(job.progress_pct);
         if (job.status === "completed") {
           setExportStatus(`Hoàn tất (${job.encoder}): ${job.output_path}`);
-          es.close();
-        } else if (job.status === "failed") {
-          setExportStatus(`Lỗi FFmpeg: ${job.error ?? "unknown"}`);
-          es.close();
-        } else {
-          setExportStatus(`Đang render (${job.encoder})... ${job.progress_pct}%`);
+          return;
         }
+        if (job.status === "failed") {
+          setExportStatus(`Lỗi FFmpeg: ${job.error ?? "unknown"}`);
+          return;
+        }
+        setExportStatus(`Đang render (${job.encoder})... ${job.progress_pct}%`);
       } catch {
-        es.close();
+        failures += 1;
       }
-    };
-    es.onerror = () => {
-      es.close();
-    };
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    setExportStatus("Mất kết nối với Local Engine khi đang render.");
   }
 
   function moveScene(index: number, dir: -1 | 1) {

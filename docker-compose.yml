@@ -4,15 +4,15 @@ services:
     container_name: erlangshen-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-erlangshen}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erlangshen_dev_secret}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-erlangshen}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U erlangshen -d erlangshen"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-erlangshen} -d ${POSTGRES_DB:-erlangshen}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -21,7 +21,7 @@ services:
     image: redis:7-alpine
     container_name: erlangshen-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -34,15 +34,19 @@ services:
       dockerfile: services/auth-service/Dockerfile
     container_name: erlangshen-auth
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
       PORT: 8081
       STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://erlangshen:erlangshen_dev_secret@postgres:5432/erlangshen?schema=auth_db
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=auth_db
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-erlang_shen_super_secret_change_in_prod_2026}
-      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-erlang_shen_internal_mesh_secret}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       LICENSE_SERVICE_URL: http://license-service:8082
-    ports:
-      - "8081:8081"
+    expose:
+      - "8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,13 +59,16 @@ services:
       dockerfile: services/license-service/Dockerfile
     container_name: erlangshen-license
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
       PORT: 8082
       STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://erlangshen:erlangshen_dev_secret@postgres:5432/erlangshen?schema=license_db
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=license_db
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       REDIS_URL: redis://redis:6379
-      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-erlang_shen_internal_mesh_secret}
-    ports:
-      - "8082:8082"
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
+    expose:
+      - "8082"
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,12 +81,15 @@ services:
       dockerfile: services/catalog-service/Dockerfile
     container_name: erlangshen-catalog
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
       PORT: 8083
       STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://erlangshen:erlangshen_dev_secret@postgres:5432/erlangshen?schema=catalog_db
-      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-erlang_shen_internal_mesh_secret}
-    ports:
-      - "8083:8083"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=catalog_db
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
+    expose:
+      - "8083"
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,15 +100,17 @@ services:
       dockerfile: Dockerfile
     container_name: erlangshen-ai-gateway
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
       PORT: 8084
       LICENSE_SERVICE_URL: http://license-service:8082
-      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-erlang_shen_internal_mesh_secret}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       VBEE_APP_ID: ${VBEE_APP_ID:-}
       VBEE_API_TOKEN: ${VBEE_API_TOKEN:-}
-    ports:
-      - "8084:8084"
+    expose:
+      - "8084"
     depends_on:
       - license-service
 
@@ -108,16 +120,21 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     container_name: erlangshen-gateway
     environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
       PORT: 8080
-      JWT_SECRET: ${JWT_SECRET:-erlang_shen_super_secret_change_in_prod_2026}
-      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-erlang_shen_internal_mesh_secret}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
       REDIS_URL: redis://redis:6379
       AUTH_SERVICE_URL: http://auth-service:8081
       LICENSE_SERVICE_URL: http://license-service:8082
       CATALOG_SERVICE_URL: http://catalog-service:8083
       AI_GATEWAY_URL: http://ai-gateway-service:8084
     ports:
-      - "8080:8080"
+      # Loopback by default; put a TLS reverse proxy in front, or set GATEWAY_BIND
+      - "${GATEWAY_BIND:-127.0.0.1}:8080:8080"
     depends_on:
       - auth-service
       - license-service

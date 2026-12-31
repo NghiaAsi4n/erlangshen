@@ -1,13 +1,18 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { isDevMode, RateLimiter, requireSecret, safeEqual } from "@erlangshen/contracts/server";
 import { AuthStore, sanitizeWorkspaceMode } from "./store.js";
 import type { AuthTokens, UserProfile } from "@erlangshen/contracts";
 
-const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
+const JWT_SECRET = requireSecret("JWT_SECRET");
+const INTERNAL_SECRET = requireSecret("INTERNAL_SERVICE_SECRET");
 const ACCESS_TTL_SEC = 3600;
+const QUARTER_HOUR = 15 * 60_000;
+// Compared against when the account does not exist, so response time does not reveal it.
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString("hex"), 10);
 
 export interface JwtPayload {
   sub: string;
@@ -30,6 +35,17 @@ export function verifyAccessToken(token: string): JwtPayload | null {
 
 export function createAuthApp(store = new AuthStore()) {
   const app = new Hono();
+  const loginFailures = new RateLimiter(10, QUARTER_HOUR);
+  const pinIssues = new RateLimiter(5, QUARTER_HOUR);
+  const passwordChecks = new RateLimiter(10, QUARTER_HOUR);
+
+  const tooMany = (c: Context) => {
+    c.header("Retry-After", "900");
+    return c.json({ error: "Too many attempts, try again later", code: "RATE_LIMITED" }, 429);
+  };
+  const canIssuePin = (purpose: string, email: string) => pinIssues.hit(`${purpose}:${email.trim().toLowerCase()}`);
+  /** The PIN is only ever returned to the caller when explicitly running in dev mode. */
+  const devPin = (code: string) => (isDevMode() ? { dev_pin: code } : {});
 
   function getAuthUser(c: { req: { header: (name: string) => string | undefined } }) {
     const authHeader = c.req.header("authorization") ?? "";
@@ -39,6 +55,7 @@ export function createAuthApp(store = new AuthStore()) {
     if (!payload) return null;
     const user = store.users.get(payload.sub);
     if (!user) return null;
+    if (!store.isSessionActive(payload.sid, user.id)) return null;
     return { user, payload };
   }
 
@@ -78,6 +95,22 @@ export function createAuthApp(store = new AuthStore()) {
     c.json({ service: "auth-service", status: "ok", users: store.users.size, time: new Date().toISOString() }),
   );
 
+  // Lets the gateway honour revocation for services that only verify the token signature
+  app.post("/internal/sessions/check", async (c) => {
+    if (!safeEqual(c.req.header("x-internal-service-secret"), INTERNAL_SECRET)) {
+      return c.json({ error: "Internal access only", code: "FORBIDDEN" }, 403);
+    }
+    const body = z
+      .object({ session_id: z.string(), user_id: z.string(), role: z.string() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid session check", code: "INVALID_INPUT" }, 400);
+    const user = store.users.get(body.data.user_id);
+    // A changed role also invalidates the token, so a demoted admin loses access at once
+    const active =
+      Boolean(user) && user?.role === body.data.role && store.isSessionActive(body.data.session_id, body.data.user_id);
+    return c.json({ active });
+  });
+
   // Register 2-step with PIN
   const registerInitSchema = z.object({
     email: z.string().email(),
@@ -92,6 +125,7 @@ export function createAuthApp(store = new AuthStore()) {
     if (store.findByEmail(body.data.email)) {
       return c.json({ error: "Email is already registered", code: "EMAIL_EXISTS" }, 409);
     }
+    if (!canIssuePin("register", body.data.email)) return tooMany(c);
     const pin = store.createPin("register", body.data.email, {
       password: body.data.password,
       preferred_lang: body.data.preferred_lang ?? "vi",
@@ -101,7 +135,7 @@ export function createAuthApp(store = new AuthStore()) {
       message: "Verification PIN issued",
       email: pin.email,
       expires_in_sec: 600,
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+      ...devPin(pin.code),
     });
   });
 
@@ -110,8 +144,8 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ email: z.string().email(), pin: z.string().length(6) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid verification input", code: "INVALID_INPUT" }, 400);
-    const challenge = store.getPin("register", body.data.email);
-    if (!challenge || challenge.code !== body.data.pin) {
+    const challenge = store.checkPin("register", body.data.email, body.data.pin);
+    if (!challenge) {
       return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
     }
     const payload = challenge.payload as {
@@ -119,6 +153,10 @@ export function createAuthApp(store = new AuthStore()) {
       preferred_lang: "en" | "vi";
       preferred_theme: "light" | "dark";
     };
+    if (store.findByEmail(challenge.email)) {
+      store.deletePin("register", challenge.email);
+      return c.json({ error: "Email is already registered", code: "EMAIL_EXISTS" }, 409);
+    }
     const user = store.createUser({
       email: challenge.email,
       password: payload.password,
@@ -145,11 +183,12 @@ export function createAuthApp(store = new AuthStore()) {
     if (!body.success) return c.json({ error: "Invalid request", code: "INVALID_INPUT" }, 400);
     const existing = store.getPin(body.data.purpose, body.data.email);
     if (!existing) return c.json({ error: "No pending challenge found", code: "NOT_FOUND" }, 404);
+    if (!canIssuePin(body.data.purpose, body.data.email)) return tooMany(c);
     const renewed = store.createPin(body.data.purpose, body.data.email, existing.payload);
     return c.json({
       message: "PIN resent",
       expires_in_sec: 600,
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: renewed.code } : {}),
+      ...devPin(renewed.code),
     });
   });
 
@@ -159,10 +198,16 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ email: z.string().email(), password: z.string().min(1) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid credentials", code: "INVALID_INPUT" }, 400);
+    // Keyed by address as well, so an attacker cannot lock the owner out of their account
+    const attemptKey = `${body.data.email.toLowerCase()}|${c.req.header("x-forwarded-for") ?? "direct"}`;
+    if (loginFailures.isBlocked(attemptKey)) return tooMany(c);
     const user = store.findByEmail(body.data.email);
-    if (!user || !bcrypt.compareSync(body.data.password, user.password_hash)) {
+    const passwordOk = bcrypt.compareSync(body.data.password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !passwordOk) {
+      loginFailures.hit(attemptKey);
       return c.json({ error: "Incorrect email or password", code: "INVALID_CREDENTIALS" }, 401);
     }
+    loginFailures.reset(attemptKey);
     const issued = issueSessionTokens(
       user.id,
       "Web Browser",
@@ -180,6 +225,7 @@ export function createAuthApp(store = new AuthStore()) {
     const user = store.users.get(session.user_id);
     if (!user) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
     session.last_active_at = new Date().toISOString();
+    store.persist();
     const accessToken = signAccessToken({
       sub: user.id,
       email: user.email,
@@ -214,12 +260,14 @@ export function createAuthApp(store = new AuthStore()) {
   app.post("/auth/forgot-password/init", async (c) => {
     const body = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
+    // Counted before the lookup so the limit behaves the same for unknown emails
+    if (!canIssuePin("forgot_password", body.data.email)) return tooMany(c);
     const user = store.findByEmail(body.data.email);
     if (!user) return c.json({ message: "If account exists, recovery PIN sent" });
     const pin = store.createPin("forgot_password", user.email);
     return c.json({
-      message: "Recovery PIN sent",
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+      message: "If account exists, recovery PIN sent",
+      ...devPin(pin.code),
     });
   });
 
@@ -228,8 +276,8 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ email: z.string().email(), pin: z.string().length(6) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    const challenge = store.getPin("forgot_password", body.data.email);
-    if (!challenge || challenge.code !== body.data.pin) {
+    const challenge = store.checkPin("forgot_password", body.data.email, body.data.pin);
+    if (!challenge) {
       return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
     }
     challenge.verified = true;
@@ -241,8 +289,8 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ email: z.string().email(), pin: z.string().length(6), new_password: z.string().min(8) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    const challenge = store.getPin("forgot_password", body.data.email);
-    if (!challenge || challenge.code !== body.data.pin) {
+    const challenge = store.checkPin("forgot_password", body.data.email, body.data.pin);
+    if (!challenge) {
       return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
     }
     const user = store.findByEmail(body.data.email);
@@ -292,6 +340,7 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ user_name: z.string().min(3).max(32), password: z.string().min(1) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
+    if (!passwordChecks.hit(ctx.user.id)) return tooMany(c);
     if (!bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
       return c.json({ error: "Incorrect password", code: "INVALID_PASSWORD" }, 403);
     }
@@ -322,13 +371,15 @@ export function createAuthApp(store = new AuthStore()) {
     const ctx = getAuthUser(c);
     if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
     const body = z.object({ password: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!passwordChecks.hit(ctx.user.id)) return tooMany(c);
     if (!body.success || !bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
       return c.json({ error: "Password verification failed", code: "INVALID_PASSWORD" }, 403);
     }
+    if (!canIssuePin("change_email_current", ctx.user.email)) return tooMany(c);
     const pin = store.createPin("change_email_current", ctx.user.email);
     return c.json({
       message: "Current email PIN sent",
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+      ...devPin(pin.code),
     });
   });
 
@@ -336,8 +387,8 @@ export function createAuthApp(store = new AuthStore()) {
     const ctx = getAuthUser(c);
     if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
     const body = z.object({ pin: z.string().length(6) }).safeParse(await c.req.json().catch(() => null));
-    const challenge = store.getPin("change_email_current", ctx.user.email);
-    if (!body.success || !challenge || challenge.code !== body.data.pin) {
+    const challenge = body.success ? store.checkPin("change_email_current", ctx.user.email, body.data.pin) : undefined;
+    if (!challenge) {
       return c.json({ error: "Invalid PIN", code: "INVALID_PIN" }, 400);
     }
     challenge.verified = true;
@@ -354,22 +405,29 @@ export function createAuthApp(store = new AuthStore()) {
     if (store.findByEmail(body.data.new_email)) {
       return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
     }
+    if (!canIssuePin("change_email_new", ctx.user.email)) return tooMany(c);
     const pin = store.createPin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
     return c.json({
       message: "New email PIN sent",
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+      ...devPin(pin.code),
     });
   });
 
   app.post("/auth/email/change-resend-new", async (c) => {
     const ctx = getAuthUser(c);
     if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const current = store.getPin("change_email_current", ctx.user.email);
+    if (!current?.verified) return c.json({ error: "Current email not authorized", code: "NOT_AUTHORIZED" }, 403);
     const body = z.object({ new_email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
+    if (store.findByEmail(body.data.new_email)) {
+      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
+    }
+    if (!canIssuePin("change_email_new", ctx.user.email)) return tooMany(c);
     const pin = store.createPin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
     return c.json({
       message: "New email PIN resent",
-      ...(process.env.NODE_ENV !== "production" ? { dev_pin: pin.code } : {}),
+      ...devPin(pin.code),
     });
   });
 
@@ -380,9 +438,13 @@ export function createAuthApp(store = new AuthStore()) {
       .object({ new_email: z.string().email(), pin: z.string().length(6) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    const challenge = store.getPin("change_email_new", body.data.new_email);
-    if (!challenge || challenge.code !== body.data.pin || challenge.payload?.user_id !== ctx.user.id) {
+    // Ownership first: another account must not be able to burn this challenge's attempts
+    const owned = store.getPin("change_email_new", body.data.new_email)?.payload?.user_id === ctx.user.id;
+    if (!owned || !store.checkPin("change_email_new", body.data.new_email, body.data.pin)) {
       return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    }
+    if (store.findByEmail(body.data.new_email)) {
+      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
     }
     const oldEmail = ctx.user.email;
     const updated = store.updateUser(ctx.user.id, { email: body.data.new_email })!;
@@ -466,6 +528,9 @@ export function createAuthApp(store = new AuthStore()) {
     if (Date.parse(flow.expires_at) < Date.now()) {
       flow.status = "expired";
       return c.json({ error: "Desktop flow expired", code: "FLOW_EXPIRED" }, 410);
+    }
+    if (flow.status !== "pending") {
+      return c.json({ error: `Desktop flow already ${flow.status}`, code: "FLOW_NOT_PENDING" }, 409);
     }
     if (!body.data.approve) {
       flow.status = "denied";

@@ -10,13 +10,70 @@ import {
   type ReleaseItem,
   type RoadmapItem,
 } from "@erlangshen/contracts";
+import { requireSecret } from "@erlangshen/contracts/server";
 
-const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
+const JWT_SECRET = requireSecret("JWT_SECRET");
 
+const MAX_ATTACHMENT_BYTES_TOTAL = 100 * 1024 * 1024; // attachments are held in memory
+
+/** Only https or same-site paths, so a stored link can never be javascript: or another scheme. */
+const safeLink = z.string().max(2000).regex(/^(https:\/\/|\/(?![/\\]))/, "Must be an https URL or a site path");
+
+const artifactSchema = z.object({
+  platform: z.enum(["windows", "macos", "linux"]),
+  arch: z.enum(["x64", "arm64"]),
+  filename: z.string().regex(/^[\w.+-]{1,180}$/),
+  download_url: safeLink,
+  sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+  size_label: z.string().max(40),
+  verify_cmd: z.string().max(300),
+});
+
+const releaseFields = {
+  version: z.string().min(2).max(40),
+  channel: z.enum(["stable", "beta"]),
+  title: z.string().min(2).max(200),
+  summary: z.string().max(2000),
+  release_notes: z.string().max(20_000),
+  force_update: z.boolean(),
+  is_latest: z.boolean(),
+  is_published: z.boolean(),
+  artifacts: z.array(artifactSchema).max(20),
+};
+const releasePatchSchema = z.object(releaseFields).partial().strict();
+
+const systemConfigPatchSchema = z
+  .object({
+    site_name: z.string().min(1).max(80),
+    support_email: z.string().email(),
+    registrations_enabled: z.boolean(),
+    desktop_login_enabled: z.boolean(),
+    maintenance_mode: z.boolean(),
+    min_desktop_version: z.string().max(40),
+    default_ai_model: z.string().max(80),
+    announcement: z
+      .object({
+        enabled: z.boolean(),
+        variant: z.enum(["info", "warning", "success"]),
+        text_en: z.string().max(300),
+        text_vi: z.string().max(300),
+        link_url: safeLink,
+      })
+      .strict(),
+    feature_flags: z
+      .object({
+        cli_access: z.boolean(),
+        local_asr_models: z.boolean(),
+        paddle_checkout: z.boolean(),
+        public_feedback: z.boolean(),
+      })
+      .strict(),
+  })
+  .partial()
+  .strict();
+
+// Identity comes only from the signed token; x-user-* headers are never trusted here.
 function extractAuth(c: { req: { header: (k: string) => string | undefined } }) {
-  const gwUserId = c.req.header("x-user-id");
-  const gwRole = c.req.header("x-user-role") as "user" | "admin" | undefined;
-  if (gwUserId) return { userId: gwUserId, role: gwRole ?? "user" };
   const auth = c.req.header("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
@@ -171,6 +228,7 @@ export class CatalogStore {
 
 export function createCatalogApp(store = new CatalogStore()) {
   const app = new Hono();
+  const roadmapVotes = new Set<string>();
 
   app.get("/health", (c) =>
     c.json({
@@ -215,7 +273,13 @@ export function createCatalogApp(store = new CatalogStore()) {
   app.post("/public/roadmap/:id/vote", (c) => {
     const item = store.roadmap.get(c.req.param("id"));
     if (!item) return c.json({ error: "Roadmap item not found", code: "NOT_FOUND" }, 404);
-    item.votes += 1;
+    // One vote per account, or per address for visitors; repeats leave the count unchanged
+    const voter = extractAuth(c)?.userId ?? c.req.header("x-forwarded-for") ?? "direct";
+    const voteKey = `${item.id}|${voter}`;
+    if (!roadmapVotes.has(voteKey)) {
+      roadmapVotes.add(voteKey);
+      item.votes += 1;
+    }
     return c.json({ item });
   });
 
@@ -261,10 +325,21 @@ export function createCatalogApp(store = new CatalogStore()) {
         subject: z.string().min(3).max(160),
         message: z.string().min(5).max(4000),
         attachment_name: z.string().max(180).optional(),
-        attachment_data_url: z.string().max(3_000_000).optional(),
+        attachment_data_url: z
+          .string()
+          .max(3_000_000)
+          .regex(/^data:(image\/(png|jpeg|webp|gif)|text\/plain);base64,/)
+          .optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid feedback payload", code: "INVALID_INPUT" }, 400);
+    let attachmentBytes = body.data.attachment_data_url?.length ?? 0;
+    if (attachmentBytes > 0) {
+      for (const f of store.feedbacks.values()) attachmentBytes += f.attachment_data_url?.length ?? 0;
+      if (attachmentBytes > MAX_ATTACHMENT_BYTES_TOTAL) {
+        return c.json({ error: "Attachments are temporarily unavailable", code: "STORAGE_FULL" }, 503);
+      }
+    }
     const now = new Date().toISOString();
     const item: FeedbackItem = {
       id: `fb_${crypto.randomBytes(6).toString("hex")}`,
@@ -307,15 +382,15 @@ export function createCatalogApp(store = new CatalogStore()) {
     if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
     const body = z
       .object({
-        version: z.string().min(2),
-        channel: z.enum(["stable", "beta"]).default("stable"),
-        title: z.string().min(2),
-        summary: z.string().default(""),
-        release_notes: z.string().default(""),
-        force_update: z.boolean().default(false),
-        is_latest: z.boolean().default(false),
-        is_published: z.boolean().default(true),
-        artifacts: z.array(z.any()).default([]),
+        version: releaseFields.version,
+        channel: releaseFields.channel.default("stable"),
+        title: releaseFields.title,
+        summary: releaseFields.summary.default(""),
+        release_notes: releaseFields.release_notes.default(""),
+        force_update: releaseFields.force_update.default(false),
+        is_latest: releaseFields.is_latest.default(false),
+        is_published: releaseFields.is_published.default(true),
+        artifacts: releaseFields.artifacts.default([]),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid release", code: "INVALID_INPUT" }, 400);
@@ -338,14 +413,14 @@ export function createCatalogApp(store = new CatalogStore()) {
     if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
     const existing = store.releases.get(c.req.param("id"));
     if (!existing) return c.json({ error: "Release not found", code: "NOT_FOUND" }, 404);
-    const patch = await c.req.json().catch(() => null);
-    if (!patch || typeof patch !== "object") return c.json({ error: "Invalid release patch", code: "INVALID_INPUT" }, 400);
-    if ((patch as { is_latest?: boolean }).is_latest) {
+    const patch = releasePatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!patch.success) return c.json({ error: "Invalid release patch", code: "INVALID_INPUT" }, 400);
+    if (patch.data.is_latest) {
       for (const r of store.releases.values()) r.is_latest = false;
     }
     const updated: ReleaseItem = {
       ...existing,
-      ...(patch as Partial<ReleaseItem>),
+      ...patch.data,
       id: existing.id,
       updated_at: new Date().toISOString(),
     };
@@ -406,9 +481,9 @@ export function createCatalogApp(store = new CatalogStore()) {
 
   app.put("/admin/system-config", async (c) => {
     if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
-    const patch = await c.req.json().catch(() => null);
-    if (!patch || typeof patch !== "object") return c.json({ error: "Invalid config", code: "INVALID_INPUT" }, 400);
-    store.systemConfig = { ...store.systemConfig, ...patch };
+    const patch = systemConfigPatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!patch.success) return c.json({ error: "Invalid config", code: "INVALID_INPUT" }, 400);
+    store.systemConfig = { ...store.systemConfig, ...patch.data };
     return c.json({ system: store.systemConfig });
   });
 

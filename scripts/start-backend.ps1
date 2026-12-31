@@ -4,7 +4,7 @@ Set-Location $root
 
 Write-Output "Starting Erlang Shen Microservices Stack..."
 $env:NODE_ENV = "development" # local only: PINs are returned by the API and dev accounts exist
-$env:AUTH_DATA_FILE = "$root\.data\auth.json"
+$env:DEV_DATA_DIR = "$root\.data\postgres" # embedded PostgreSQL; ignored when DATABASE_URL is set
 $env:PORT = "8081"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/auth-service/dist/index.js"
 $env:PORT = "8082"

@@ -6,27 +6,27 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-erlangshen}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-erlangshen}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in .env}
+      LICENSE_DB_PASSWORD: ${LICENSE_DB_PASSWORD:?set LICENSE_DB_PASSWORD in .env}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?set CATALOG_DB_PASSWORD in .env}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-erlangshen} -d ${POSTGRES_DB:-erlangshen}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-erlangshen} -d ${POSTGRES_DB:-erlangshen}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    container_name: erlangshen-redis
+  # Catches outgoing email for local use; read it at http://127.0.0.1:18025
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: erlangshen-mailpit
+    restart: unless-stopped
     ports:
-      - "127.0.0.1:6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - "127.0.0.1:${MAILPIT_PORT:-18025}:8025"
 
   auth-service:
     build:
@@ -37,20 +37,24 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       HOST: 0.0.0.0
       PORT: 8081
-      STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=auth_db
-      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://auth_service:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      LICENSE_SERVICE_URL: http://license-service:8082
+      # Replace with a real provider's URL to deliver mail to people
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-Erlang Shen <no-reply@erlangshen.local>}
     expose:
       - "8081"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
   license-service:
@@ -62,17 +66,24 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       HOST: 0.0.0.0
       PORT: 8082
-      STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=license_db
+      DATABASE_URL: postgresql://license_service:${LICENSE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      REDIS_URL: redis://redis:6379
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
+      # Checkout is refused until the account number is set
+      VIETQR_BANK_BIN: ${VIETQR_BANK_BIN:-}
+      VIETQR_BANK_NAME: ${VIETQR_BANK_NAME:-}
+      VIETQR_ACCOUNT_NO: ${VIETQR_ACCOUNT_NO:-}
+      VIETQR_ACCOUNT_NAME: ${VIETQR_ACCOUNT_NAME:-}
     expose:
       - "8082"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
   catalog-service:
@@ -84,12 +95,17 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       HOST: 0.0.0.0
       PORT: 8083
-      STORAGE_MODE: postgres
-      DATABASE_URL: postgresql://${POSTGRES_USER:-erlangshen}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}?schema=catalog_db
+      DATABASE_URL: postgresql://catalog_service:${CATALOG_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-erlangshen}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
     expose:
       - "8083"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8083/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,13 +122,22 @@ services:
       LICENSE_SERVICE_URL: http://license-service:8082
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
       VBEE_APP_ID: ${VBEE_APP_ID:-}
       VBEE_API_TOKEN: ${VBEE_API_TOKEN:-}
     expose:
       - "8084"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8084/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
-      - license-service
+      license-service:
+        condition: service_healthy
 
   api-gateway:
     build:
@@ -127,19 +152,28 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
-      REDIS_URL: redis://redis:6379
       AUTH_SERVICE_URL: http://auth-service:8081
       LICENSE_SERVICE_URL: http://license-service:8082
       CATALOG_SERVICE_URL: http://catalog-service:8083
       AI_GATEWAY_URL: http://ai-gateway-service:8084
     ports:
       # Loopback by default; put a TLS reverse proxy in front, or set GATEWAY_BIND
-      - "${GATEWAY_BIND:-127.0.0.1}:8080:8080"
+      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     depends_on:
-      - auth-service
-      - license-service
-      - catalog-service
-      - ai-gateway-service
+      auth-service:
+        condition: service_healthy
+      license-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      ai-gateway-service:
+        condition: service_healthy
 
 volumes:
   pgdata:

@@ -12,13 +12,15 @@ if ($busy.Count -gt 0) { throw "Port(s) already in use: $(($busy.Port | Sort-Obj
 $gw = "http://127.0.0.1:$($ports.gateway)"
 $engine = "http://127.0.0.1:$($ports.engine)"
 
-$envNames = "NODE_ENV", "PORT", "HOST", "AUTH_DATA_FILE", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
+$envNames = "NODE_ENV", "PORT", "HOST", "DATABASE_URL", "DEV_DATA_DIR", "SMTP_URL", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID", "ERLANGSHEN_PROJECTS_DIR", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
   "AUTH_SERVICE_URL", "LICENSE_SERVICE_URL", "CATALOG_SERVICE_URL", "AI_GATEWAY_URL"
 $savedEnv = @{}
 foreach ($n in $envNames) { $savedEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
 $env:NODE_ENV = "development"
 $env:HOST = $null
-$env:AUTH_DATA_FILE = $null
+# Embedded in-memory database, no email and no AI providers: the suite needs nothing but this repository
+foreach ($n in "DATABASE_URL", "DEV_DATA_DIR", "SMTP_URL", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID") { [Environment]::SetEnvironmentVariable($n, $null) }
+$env:ERLANGSHEN_PROJECTS_DIR = Join-Path ([IO.Path]::GetTempPath()) "erlangshen-e2e-$([guid]::NewGuid())"
 $env:JWT_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"
 $env:INTERNAL_SERVICE_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"
 $env:ERLANGSHEN_ENGINE_TOKEN = "$([guid]::NewGuid())"
@@ -26,6 +28,17 @@ $env:AUTH_SERVICE_URL = "http://127.0.0.1:$($ports.auth)"
 $env:LICENSE_SERVICE_URL = "http://127.0.0.1:$($ports.license)"
 $env:CATALOG_SERVICE_URL = "http://127.0.0.1:$($ports.catalog)"
 $env:AI_GATEWAY_URL = "http://127.0.0.1:$($ports.ai)"
+
+function Assert-Status($Expected, $Uri, $Method = "Get", $Headers = @{}, $Body = $null) {
+  try {
+    $null = Invoke-RestMethod -Uri $Uri -Method $Method -Headers $Headers -ContentType "application/json" -Body $Body
+    $code = 200
+  } catch {
+    if (-not $_.Exception.Response) { throw }
+    $code = [int]$_.Exception.Response.StatusCode
+  }
+  if ($code -ne $Expected) { throw "Expected $Expected from $Method $Uri, got $code" }
+}
 
 $procs = @()
 try {
@@ -82,10 +95,10 @@ try {
 
   Write-Output "5) Cross-Service AI Script + Voice + Quota Deduction"
   $scriptRes = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/ai/script/generate" -Headers $hdr -ContentType "application/json" -Body (@{ project_title = "Erlang Shen E2E"; language = "vi"; tone = "cinematic" } | ConvertTo-Json)
-  $voiceRes = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/ai/voice/synthesize" -Headers $hdr -ContentType "application/json" -Body (@{ text = $scriptRes.full_script; provider = "vbee" } | ConvertTo-Json)
+  Assert-Status 503 "$gw/api/v1/ai/voice/synthesize" -Method Post -Headers $hdr -Body (@{ text = "hi"; provider = "vbee" } | ConvertTo-Json)
   $subAfter = Invoke-RestMethod -Uri "$gw/api/v1/auth/subscription" -Headers $hdr
-  if ($subAfter.subscription.used_quota_credits -le 0) { throw "Quota was not deducted across microservices!" }
-  Write-Output "   OK: script ($($scriptRes.lines.Count) lines), voice ($($voiceRes.status)), quota deducted = $($subAfter.subscription.used_quota_credits)"
+  if ($subAfter.subscription.used_quota_credits -ne $scriptRes.credits_used) { throw "Expected only the script to be charged, got $($subAfter.subscription.used_quota_credits)" }
+  Write-Output "   OK: script ($($scriptRes.lines.Count) lines), unconfigured voice refused without charge, quota deducted = $($subAfter.subscription.used_quota_credits)"
 
   Write-Output "6) VietQR Checkout + Roadmap + Contact + Presets"
   $ord = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/checkout/orders" -Headers $hdr -ContentType "application/json" -Body (@{ plan = "ultra"; billing_cycle = "monthly" } | ConvertTo-Json)
@@ -113,16 +126,6 @@ try {
   Write-Output "   OK: admin overview (users=$($ov.total_users), devices=$($ov.total_devices), open_contacts=$($ov.contacts_open)), local-engine=$($eng.status) (ffmpeg=$($eng.ffmpeg_available), yt_dlp=$($eng.yt_dlp_available), enc=$($eng.recommended_encoder))"
 
   Write-Output "8) Security: spoofed identity, internal routes, engine token"
-  function Assert-Status($Expected, $Uri, $Method = "Get", $Headers = @{}, $Body = $null) {
-    try {
-      $null = Invoke-RestMethod -Uri $Uri -Method $Method -Headers $Headers -ContentType "application/json" -Body $Body
-      $code = 200
-    } catch {
-      if (-not $_.Exception.Response) { throw }
-      $code = [int]$_.Exception.Response.StatusCode
-    }
-    if ($code -ne $Expected) { throw "Expected $Expected from $Method $Uri, got $code" }
-  }
   $spoof = @{ "x-user-id" = "attacker"; "x-user-role" = "admin" }
   $planBody = @{ plan = "ultra" } | ConvertTo-Json
   $quotaBody = @{ user_id = "usr_demo_001"; credits = 1; action = "x" } | ConvertTo-Json
@@ -150,5 +153,6 @@ try {
       & taskkill.exe /PID $p.Id /T /F | Out-Null
     }
   }
+  if (Test-Path $env:ERLANGSHEN_PROJECTS_DIR) { Remove-Item -Recurse -Force $env:ERLANGSHEN_PROJECTS_DIR }
   foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n, $savedEnv[$n]) }
 }

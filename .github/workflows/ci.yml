@@ -56,6 +56,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: ${{ matrix.dir }}/requirements.txt
+      # Without FFmpeg the engine's media tests are skipped
+      - if: matrix.dir == 'apps/local-engine'
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
       - run: pip install -r requirements.txt
       - run: python -m pytest
 
@@ -115,7 +118,7 @@ jobs:
         with: { persist-credentials: false }
       - name: Generate throwaway secrets
         run: |
-          for name in POSTGRES_PASSWORD JWT_SECRET INTERNAL_SERVICE_SECRET; do
+          for name in POSTGRES_PASSWORD AUTH_DB_PASSWORD LICENSE_DB_PASSWORD CATALOG_DB_PASSWORD JWT_SECRET INTERNAL_SERVICE_SECRET; do
             echo "$name=$(openssl rand -hex 32)" >> .env
           done
       - run: docker compose build
@@ -143,9 +146,11 @@ jobs:
           for service in auth-service license-service catalog-service api-gateway ai-gateway-service; do
             [ "$(docker compose exec -T "$service" id -u)" != 0 ] || { echo "::error::$service runs as root"; exit 1; }
           done
+      - name: Check that accounts survive recreating every container
+        run: python3 scripts/verify_persistence.py
       - name: Scan images for critical vulnerabilities
         run: |
-          for image in $(docker compose config --images | grep -vE '^(postgres|redis):'); do
+          for image in $(docker compose config --images | grep -vE '^(postgres|axllent/mailpit):'); do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
               image --scanners vuln --severity CRITICAL --ignore-unfixed --no-progress --format json "$image" > report.json
             jq -r --arg image "$image" '.Results[]? | .Target as $target | .Vulnerabilities[]?

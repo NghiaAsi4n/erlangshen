@@ -29,9 +29,9 @@ flowchart TD
         AI["ai-gateway-service (:8084)\nLLM Scripting · Vbee / Edge-TTS"]
     end
 
-    subgraph Storage["Data & Cache"]
-        PG[("PostgreSQL 16\nauth_db · license_db · catalog_db")]
-        Redis[("Redis 7\nOTP · Desktop Flow · Rate Limit")]
+    subgraph Storage["Data & Email"]
+        PG[("PostgreSQL 16\nauth_db · license_db · catalog_db\none login per service")]
+        Mail["SMTP server\nMailpit in Docker Compose"]
     end
 
     Web -->|"HTTPS /api/v1/*"| GW
@@ -45,11 +45,10 @@ flowchart TD
     GW --> AI
 
     Auth --> PG
-    Auth --> Redis
+    Auth -->|"PIN emails"| Mail
     License --> PG
-    License --> Redis
     Catalog --> PG
-    AI -->|"Quota Deduction"| License
+    AI -->|"Quota charge / refund"| License
 ```
 
 ---
@@ -69,13 +68,14 @@ erlang-shen/
 │   ├── catalog-service/         # Public system metadata, release artifacts, locale detection & feedback
 │   └── ai-gateway-service/      # Python FastAPI gateway for LLM script generation & Vbee/Edge-TTS synthesis
 ├── packages/
-│   └── contracts/               # Shared browser-safe TypeScript contracts (@erlangshen/contracts & /node)
+│   └── contracts/               # Shared TypeScript contracts, auth helpers and the PostgreSQL client (/db)
 ├── infra/
-│   └── postgres/init.sql        # Isolated schemas per microservice (auth_db, license_db, catalog_db)
+│   └── postgres/init.sql        # One schema and one login per microservice
 ├── scripts/
 │   ├── start-backend.ps1        # Launch all microservices + local engine in one command (Windows)
-│   └── verify-e2e.ps1           # End-to-end live integration test suite across all 6 backend processes
-└── docker-compose.yml           # Full container stack (PostgreSQL, Redis, 5 Microservices)
+│   ├── verify-e2e.ps1           # End-to-end live integration test suite across all 6 backend processes
+│   └── verify_persistence.py    # Signs up by email on the Compose stack and checks that data survives new containers
+└── docker-compose.yml           # Full container stack (PostgreSQL, Mailpit, 5 microservices)
 ```
 
 ---
@@ -103,14 +103,14 @@ erlang-shen/
   - **Windows**: Visual Studio 2022 Build Tools (Desktop development with C++) + WebView2
   - **macOS**: Xcode Command Line Tools
   - **Linux**: `libwebkit2gtk-4.1-dev`, `libssl-dev`, `libgtk-3-dev`
-- **Docker & Docker Compose** (recommended for containerized microservices with PostgreSQL & Redis)
+- **Docker & Docker Compose** (recommended for containerized microservices with PostgreSQL)
 - **FFmpeg & ffprobe** on `PATH` (optional for dev, required for local scene detection and MP4 timeline export; e.g. `winget install Gyan.FFmpeg`)
 
 ---
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set production secrets before deployment:
+Copy `.env.example` to `.env` and fill in every password and secret that is empty; Docker Compose refuses to start without them:
 
 ```bash
 cp .env.example .env
@@ -120,7 +120,7 @@ Key environment variables:
 
 | Variable | Description |
 | :--- | :--- |
-| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode returns PINs in API responses and seeds public accounts. |
+| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode returns PINs in API responses, seeds public accounts and labels scripts written without an AI key as `offline-mock`. |
 | `JWT_SECRET` | **Required in production** (min 32 characters, not the dev default). Verified by every Node service. |
 | `INTERNAL_SERVICE_SECRET` | **Required in production** (same rules). Authenticates `/internal/*` routes and the user id the gateway passes to `ai-gateway-service`. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on an empty store outside development. |
@@ -128,12 +128,16 @@ Key environment variables:
 | `TRUST_PROXY` | Set to `true` behind a reverse proxy that appends `X-Forwarded-For`; otherwise all clients share one rate limit. |
 | `HOST` | Interface a Node service listens on (default `127.0.0.1`). |
 | `ERLANGSHEN_ENGINE_TOKEN` | Optional override for the local engine token (see below). |
-| `DATABASE_URL` | PostgreSQL connection string (each service isolates data into its own schema). |
-| `REDIS_URL` | Redis connection string for OTP PINs, `desktop_flow` TTL tokens, and rate limiting. |
+| `POSTGRES_PASSWORD`, `AUTH_DB_PASSWORD`, `LICENSE_DB_PASSWORD`, `CATALOG_DB_PASSWORD` | **Required by Docker Compose.** The database owner and the login of each service, which can only reach its own schema. |
+| `DATABASE_URL` | PostgreSQL connection string of a service. **Required outside development.** Without it, development uses an embedded PostgreSQL (PGlite). |
+| `DEV_DATA_DIR` | Folder where the embedded PostgreSQL keeps its data; in memory when unset. |
+| `SMTP_URL` / `MAIL_FROM` | Mail server and sender for PIN emails. Compose defaults to Mailpit. Outside development, sign-up and password reset answer 503 when mail cannot be sent. |
+| `VIETQR_ACCOUNT_NO`, `VIETQR_BANK_BIN`, `VIETQR_BANK_NAME`, `VIETQR_ACCOUNT_NAME` | Bank account shown at checkout. Outside development, checkout answers 503 while the account number is empty. |
+| `GATEWAY_PORT` / `POSTGRES_PORT` / `MAILPIT_PORT` | Host ports used by Compose (default `8080` / `15432` / `18025`). |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
-| `OPENAI_API_KEY` / `GEMINI_API_KEY` | Optional LLM provider keys for `ai-gateway-service` (falls back to deterministic offline mode when unset). |
-| `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials for Vietnamese narration synthesis. |
-| `AUTH_DATA_FILE` | Optional JSON persistence path when running `auth-service` locally without PostgreSQL. |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`; Gemini is tried first. Outside development, script generation answers 503 without one. A failed request is refunded. |
+| `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `gpt-4o-mini`). |
+| `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials. Edge-TTS voices need no key. |
 
 ---
 
@@ -156,17 +160,22 @@ pip install -r apps/local-engine/requirements.txt
 
 ### 2. Start Backend Microservices
 
-**Option A — Docker Compose (Production-like with PostgreSQL & Redis):**
+**Option A — Docker Compose (production mode with PostgreSQL):**
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
+python scripts/verify_persistence.py   # optional: signs up, recreates every container, signs in again
 ```
+
+Emails are caught by Mailpit: read sign-up PINs at `http://127.0.0.1:18025`. `infra/postgres/init.sql` only runs on an empty volume, so a `pgdata` volume created by an earlier version has to be recreated first.
 
 **Option B — Local Host (Windows PowerShell):**
 
 ```powershell
 .\scripts\start-backend.ps1
 ```
+
+This runs in development mode and keeps its data in `.data/postgres`.
 
 ### 3. Start Web Application
 
@@ -222,9 +231,11 @@ Run unit tests across all TypeScript and Python services:
 npm run test:services
 
 # Python services (Pytest)
-PYTHONPATH=services/ai-gateway-service pytest services/ai-gateway-service/tests/test_main.py
-PYTHONPATH=apps/local-engine pytest apps/local-engine/tests/test_main.py
+(cd services/ai-gateway-service && python -m pytest)
+(cd apps/local-engine && python -m pytest)
 ```
+
+The Node suites run their SQL on an embedded PostgreSQL, so they need no database. The local engine cuts and mixes real test films; those tests are skipped when FFmpeg is missing.
 
 Run production builds and Rust typecheck:
 
@@ -254,7 +265,7 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 | Python | AI gateway and local engine tests pass |
 | Web build | The Next.js production build succeeds |
 | Desktop and end-to-end | `verify-e2e.ps1` passes, the desktop UI builds and the Rust shell compiles |
-| Containers | The Compose stack starts in production mode, is healthy through the gateway, exposes no internal port, runs as non-root and has no fixable critical vulnerability |
+| Containers | The Compose stack starts in production mode, is healthy through the gateway, keeps accounts when every container is recreated, exposes no internal port, runs as non-root and has no fixable critical vulnerability |
 
 `CI passed` succeeds only when every job does, so it is the one check to require in branch protection.
 
@@ -262,10 +273,10 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 ## Production Deployment Checklist
 
-1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and `POSTGRES_PASSWORD`, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
-2. Set `NODE_ENV=production` so `dev_pin` is omitted from registration and password recovery responses and wire an SMTP/transactional email provider for OTP delivery.
+1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and the four database passwords, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
+2. Set `NODE_ENV=production` so `dev_pin` is omitted from registration and password recovery responses, and set `SMTP_URL` / `MAIL_FROM` to a real email provider: Mailpit delivers to nobody.
 3. Terminate TLS (HTTPS) at your edge proxy / load balancer (Cloudflare, Nginx, or Caddy) in front of `api-gateway` (`:8080`) and `web` (`:3000`).
-4. Configure `GEMINI_API_KEY` / `OPENAI_API_KEY` and `VBEE_API_TOKEN` for live script generation and TTS synthesis.
+4. Configure `GEMINI_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
 5. Sign Tauri v2 desktop release binaries with a minisign keypair and publish artifacts + SHA-256 checksums via `/api/v1/admin/releases`.
 
 ### Seeded Development Accounts

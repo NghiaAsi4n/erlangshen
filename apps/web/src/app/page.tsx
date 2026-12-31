@@ -472,17 +472,17 @@ export default function HomePage() {
               {t("Mọi thước phim đều đã chứa câu chuyện của nó.", "Every film already holds its story.")}
             </div>
 
-            {/* Center-top Vertical The Batman (2022) — Cowl Silhouette in Volumetric Fog */}
+            {/* Center-top Vertical The Batman (2022) — Rooftop Rain Overlooking Gotham */}
             <div
               className="hero-still parallax-near absolute"
               style={{ left: 630, top: 33, width: 254, height: 373 }}
             >
               <CinemaFrame
                 src="/cinema/thebatman_hero.jpg"
-                alt="The Batman 2022 silhouette in fog"
+                alt="The Batman 2022 rooftop rain overlooking Gotham"
                 stock="35MM · THE BATMAN"
-                timecode="00:46:18:03"
-                imgClassName="object-[46%_center]"
+                timecode="00:34:12:08"
+                imgClassName="object-[36%_center]"
               />
             </div>
 

@@ -32,7 +32,7 @@ export default function DownloadPage() {
           "Ứng dụng bản địa Tauri v2 (Rust + React), tích hợp Local Engine FFmpeg, nhập YouTube URL, tách cảnh và xuất MP4 trực tiếp trên máy trạm của bạn.",
           "Native Tauri v2 desktop studio (Rust + React) with built-in FFmpeg local engine, YouTube URL ingest, scene breakdown, and local MP4 export.",
         )}
-        meta={latest ? `${latest.version} · ${latest.channel.toUpperCase()}` : "v0.1.0 · STABLE"}
+        meta={latest ? `${latest.version} · ${latest.channel.toUpperCase()}` : t("CHƯA PHÁT HÀNH", "NOT RELEASED YET")}
       />
 
       {error && (

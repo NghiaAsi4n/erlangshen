@@ -6,14 +6,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api, saveAuthSession } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 
+/** The public demo account only exists on a local development backend. */
+const IS_DEV = process.env.NODE_ENV === "development";
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const { t } = useLang();
   const nextPath = params.get("next") || "/portal";
 
-  const [email, setEmail] = useState("demo@erlangshen.app");
-  const [password, setPassword] = useState("Demo@123456");
+  const [email, setEmail] = useState(IS_DEV ? "demo@erlangshen.app" : "");
+  const [password, setPassword] = useState(IS_DEV ? "Demo@123456" : "");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -46,9 +49,11 @@ function LoginForm() {
         <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">
           {t("Đăng nhập", "Sign In")}
         </h1>
-        <p className="mt-2 font-mono-tech text-[11px] text-white/50">
-          Demo: <span className="text-white/80">demo@erlangshen.app / Demo@123456</span>
-        </p>
+        {IS_DEV && (
+          <p className="mt-2 font-mono-tech text-[11px] text-white/50">
+            Demo: <span className="text-white/80">demo@erlangshen.app / Demo@123456</span>
+          </p>
+        )}
 
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>

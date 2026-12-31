@@ -16,7 +16,7 @@ const FALLBACK_ROADMAP: RoadmapItem[] = [
     summary: "Synchronize video cuts, original soundtrack, Vbee narration, and SFX across parallel tracks with automatic ducking.",
     status: "in_progress",
     progress_pct: 68,
-    votes: 142,
+    votes: 0,
     tags: ["Timeline", "FFmpeg", "Audio"],
   },
   {
@@ -27,7 +27,7 @@ const FALLBACK_ROADMAP: RoadmapItem[] = [
     summary: "GPU-accelerated H.264/H.265 local rendering with automatic CPU fallback and real-time SSE progress streaming.",
     status: "in_progress",
     progress_pct: 55,
-    votes: 128,
+    votes: 0,
     tags: ["GPU", "Export", "Desktop"],
   },
   {
@@ -38,7 +38,7 @@ const FALLBACK_ROADMAP: RoadmapItem[] = [
     summary: "On-device speech indexing with speaker diarization and frame-accurate subtitle burn-in (.srt / .ass).",
     status: "planned",
     progress_pct: 32,
-    votes: 96,
+    votes: 0,
     tags: ["ASR", "Local-First"],
   },
   {
@@ -49,7 +49,7 @@ const FALLBACK_ROADMAP: RoadmapItem[] = [
     summary: "Signed Ubuntu 22.04+ and Arch Linux builds with VA-API acceleration and auto-update support.",
     status: "planned",
     progress_pct: 24,
-    votes: 84,
+    votes: 0,
     tags: ["Linux", "Tauri v2"],
   },
 ];
@@ -70,13 +70,12 @@ export default function RoadmapPage() {
 
   async function vote(id: string) {
     if (votedIds.has(id)) return;
-    setVotedIds((prev) => new Set(prev).add(id));
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, votes: it.votes + 1 } : it)));
     try {
       const res = await api.voteRoadmap(id);
       setItems((prev) => prev.map((it) => (it.id === id ? res.item : it)));
+      setVotedIds((prev) => new Set(prev).add(id));
     } catch {
-      // keep optimistic state in offline preview
+      // Nothing was recorded, so the button stays available
     }
   }
 

@@ -36,7 +36,7 @@ const STAGES = [
     summary: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper (tùy chọn). Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
     output: "ScriptLine[{ scene_index, narration }] + credits_used",
     metrics: [
-      { k: "LLM Providers", v: "Gemini · OpenAI · Offline Mock" },
+      { k: "LLM Providers", v: "Gemini · OpenAI" },
       { k: "Quota Gate", v: "license-service /internal/quota" },
       { k: "Endpoint", v: "POST /api/v1/ai/script/generate" },
     ],
@@ -46,9 +46,9 @@ const STAGES = [
     name: "VOICE GEN",
     engine: "Vbee Neural TTS + Edge-TTS",
     summary: "Chuyển kịch bản thành lời bình tự nhiên với điều chỉnh tốc độ (0.5x–2.0x). Tự động kiểm tra quyền gói Pro/Ultra cho Vbee qua license-service.",
-    output: "{ mode, audio_url | audio_data_url, estimated_duration_ms }",
+    output: "{ provider, audio_data_url, estimated_duration_ms } + credits_used",
     metrics: [
-      { k: "Providers", v: "Vbee · Edge-TTS · Mock" },
+      { k: "Providers", v: "Vbee · Edge-TTS" },
       { k: "Playback", v: "Inline MP3 preview" },
       { k: "Endpoint", v: "POST /api/v1/ai/voice/synthesize" },
     ],

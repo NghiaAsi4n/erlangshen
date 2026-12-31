@@ -45,7 +45,7 @@ export default function RegisterPage() {
           REGISTRATION // STEP {step}/2
         </p>
         <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Tạo tài khoản</h1>
-        <p className="mt-2 text-xs text-white/55">Xác thực email bằng mã PIN 6 chữ số (TTL 300s).</p>
+        <p className="mt-2 text-xs text-white/55">Xác thực email bằng mã PIN 6 chữ số (hiệu lực 10 phút).</p>
 
         {step === 1 ? (
           <form onSubmit={onInit} className="mt-6 space-y-4">

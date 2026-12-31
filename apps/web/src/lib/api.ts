@@ -69,6 +69,32 @@ export function clearAuthSession() {
   window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/** Renews the one-hour access token. Parallel callers share one attempt. */
+function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: getRefreshToken() }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { access_token: string; refresh_token: string; user: UserProfile };
+        saveAuthSession(data, data.user);
+        return true;
+      }
+      // Revoked or expired. Any other failure may be temporary, so the session is kept
+      if (res.status === 401) clearAuthSession();
+    } catch {
+      // offline
+    }
+    return false;
+  })().finally(() => (refreshing = null));
+  return refreshing;
+}
+
 async function request<T>(
   path: string,
   options: {
@@ -78,20 +104,19 @@ async function request<T>(
     headers?: Record<string, string>;
   } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers ?? {}),
-  };
-  if (options.requiresAuth) {
-    const token = getAccessToken();
+  const send = () => {
+    const headers: Record<string, string> = { "Content-Type": "application/json", ...(options.headers ?? {}) };
+    const token = options.requiresAuth ? getAccessToken() : null;
     if (token) headers.Authorization = `Bearer ${token}`;
-  }
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method ?? (options.body ? "POST" : "GET"),
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-    cache: "no-store",
-  });
+    return fetch(`${API_BASE_URL}${path}`, {
+      method: options.method ?? (options.body ? "POST" : "GET"),
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      cache: "no-store",
+    });
+  };
+  let res = await send();
+  if (res.status === 401 && options.requiresAuth && getRefreshToken() && (await refreshSession())) res = await send();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);

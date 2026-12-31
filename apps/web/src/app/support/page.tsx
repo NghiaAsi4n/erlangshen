@@ -56,8 +56,8 @@ export default function SupportPage() {
         {
           q: t("Tôi có thể dùng giọng đọc Vbee hoặc Edge-TTS khi chạy offline không?", "Can I use Vbee or Edge-TTS in offline/dev mode?"),
           a: t(
-            "Có. AI Gateway hỗ trợ Vbee Neural TTS (gói Pro/Ultra), Edge-TTS (từ Free/Plus trở lên) và chế độ offline-mock để kiểm thử quy trình trước khi gắn API key.",
-            "Yes. AI Gateway supports Vbee Neural TTS (Pro/Ultra), Edge-TTS (Free/Plus+), and an offline-mock mode to test workflows before configuring API keys.",
+            "Không, cả hai đều cần Internet. Edge-TTS dùng được ngay không cần API key (mọi gói); Vbee Neural TTS cần API key và gói Pro/Ultra.",
+            "No, both need an internet connection. Edge-TTS works without an API key on every plan; Vbee Neural TTS needs an API key and a Pro or Ultra plan.",
           ),
         },
         {

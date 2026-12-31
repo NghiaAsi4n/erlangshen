@@ -276,12 +276,6 @@ Only with `NODE_ENV=development` and an empty store:
 
 ---
 
-## Roadmap
-
-What comes next, in what order and where it stops: [docs/devops-plan.md](docs/devops-plan.md) (Vietnamese).
-
----
-
 ## License
 
 Copyright © 2026 **Erlang Shen**. All rights reserved.

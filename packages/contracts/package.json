@@ -9,16 +9,22 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./node": {
-      "types": "./dist/persistence.d.ts",
-      "import": "./dist/persistence.js"
-    },
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
+    },
+    "./db": {
+      "types": "./dist/db.d.ts",
+      "import": "./dist/db.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }

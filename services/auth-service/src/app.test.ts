@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createAuthApp } from "./app.js";
+import { AuthStore } from "./store.js";
 
 describe("auth-service", () => {
   it("completes 2-step register, setup, and desktop pairing flow", async () => {
-    const app = createAuthApp();
+    const app = createAuthApp(await AuthStore.open());
 
     const initRes = await app.request("/auth/register/init", {
       method: "POST",
@@ -59,5 +60,9 @@ describe("auth-service", () => {
     const pollJson = (await pollRes.json()) as { status: string; access_token: string };
     expect(pollJson.status).toBe("authorized");
     expect(pollJson.access_token).toBeTruthy();
+
+    // Tokens can be picked up once only
+    const again = await app.request(`/auth/desktop/flow/${flowJson.flow_id}/status?poll_token=${flowJson.poll_token}`);
+    expect(await again.json()).toEqual({ status: "authorized" });
   });
 });

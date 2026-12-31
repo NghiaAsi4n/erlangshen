@@ -6,7 +6,7 @@
     "dev": "tsx watch src/index.ts --dev",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src --testTimeout=30000"
   },
   "dependencies": {
     "@erlangshen/contracts": "*",

@@ -26,6 +26,7 @@
     "test:services": "npm run test --workspace=@erlangshen/auth-service && npm run test --workspace=@erlangshen/license-service && npm run test --workspace=@erlangshen/catalog-service && npm run test --workspace=@erlangshen/api-gateway"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "tsx": "^4.19.2",
     "typescript": "^5.8.2",
     "vitest": "^5.1.2"

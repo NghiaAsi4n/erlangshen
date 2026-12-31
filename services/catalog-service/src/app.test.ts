@@ -1,20 +1,30 @@
 import jwt from "jsonwebtoken";
 import { requireSecret } from "@erlangshen/contracts/server";
 import { describe, expect, it } from "vitest";
+import type { Db } from "@erlangshen/contracts/db";
 import { createCatalogApp } from "./app.js";
+import { CatalogStore } from "./store.js";
 
 const bearer = (sub: string, role: "user" | "admin" = "user") =>
   `Bearer ${jwt.sign({ sub, role }, requireSecret("JWT_SECRET"))}`;
 
+// Starting an embedded database takes seconds, so tests share one and begin from empty tables
+let db: Db | undefined;
+async function setup() {
+  db ??= (await CatalogStore.open()).db;
+  await db.query("TRUNCATE releases, feedbacks, contacts, roadmap, roadmap_votes, system_config");
+  return createCatalogApp(await CatalogStore.open(db));
+}
+
 describe("catalog-service", () => {
   it("returns public system info, releases, locale, and accepts feedback", async () => {
-    const app = createCatalogApp();
+    const app = await setup();
 
     const sysRes = await app.request("/public/system");
     expect(sysRes.status).toBe(200);
-    const sys = (await sysRes.json()) as { site_name: string; latest_release: { version: string } };
+    const sys = (await sysRes.json()) as { site_name: string; latest_release: unknown };
     expect(sys.site_name).toBe("ERLANG SHEN");
-    expect(sys.latest_release.version).toBe("v0.1.0");
+    expect(sys.latest_release).toBeNull(); // nothing is announced until an admin publishes it
 
     const fbRes = await app.request("/feedback", {
       method: "POST",
@@ -54,14 +64,14 @@ describe("catalog-service", () => {
   });
 
   it("ignores identity headers sent by the client", async () => {
-    const app = createCatalogApp();
+    const app = await setup();
     const spoof = { "x-user-id": "attacker", "x-user-role": "admin" };
     expect((await app.request("/admin/releases", { headers: spoof })).status).toBe(403);
     expect((await app.request("/admin/releases", { headers: { Authorization: bearer("usr_a", "admin") } })).status).toBe(200);
   });
 
   it("counts one roadmap vote per voter", async () => {
-    const app = createCatalogApp();
+    const app = await setup();
     const vote = async (ip: string) => {
       const res = await app.request("/public/roadmap/rm_01/vote", { method: "POST", headers: { "x-forwarded-for": ip } });
       return ((await res.json()) as { item: { votes: number } }).item.votes;
@@ -72,7 +82,7 @@ describe("catalog-service", () => {
   });
 
   it("validates what admins publish", async () => {
-    const app = createCatalogApp();
+    const app = await setup();
     const send = async (method: string, path: string, body: unknown) =>
       (
         await app.request(path, {
@@ -91,7 +101,16 @@ describe("catalog-service", () => {
       verify_cmd: "certutil",
     };
     const release = (over: object) => ({ version: "v1", title: "Release", artifacts: [{ ...artifact, ...over }] });
-    expect(await send("POST", "/admin/releases", release({}))).toBe(201);
+    const created = await app.request("/admin/releases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: bearer("usr_a", "admin") },
+      body: JSON.stringify({ ...release({}), is_latest: true }),
+    });
+    expect(created.status).toBe(201);
+    const { release: published } = (await created.json()) as { release: { id: string } };
+    const latest = async () =>
+      ((await (await app.request("/public/system")).json()) as { latest_release: { id: string } | null }).latest_release?.id;
+    expect(await latest()).toBe(published.id);
     for (const over of [
       { download_url: "javascript:alert(1)" },
       { download_url: "//evil.example/a.exe" },
@@ -101,9 +120,16 @@ describe("catalog-service", () => {
     ]) {
       expect(await send("POST", "/admin/releases", release(over))).toBe(400);
     }
-    expect(await send("PUT", "/admin/releases/rel_erlangshen_010", { summary: "ok" })).toBe(200);
-    expect(await send("PUT", "/admin/releases/rel_erlangshen_010", { id: "other" })).toBe(400);
+    expect(await send("PUT", "/admin/releases/" + published.id, { summary: "ok" })).toBe(200);
+    expect(await send("PUT", "/admin/releases/" + published.id, { id: "other" })).toBe(400);
     expect(await send("PUT", "/admin/system-config", { maintenance_mode: true })).toBe(200);
     expect(await send("PUT", "/admin/system-config", { latest_release: {} })).toBe(400);
+
+    // A second app on the same database sees what the first one wrote
+    const other = createCatalogApp(await CatalogStore.open(db));
+    expect(await (await other.request("/public/system")).json()).toMatchObject({
+      maintenance_mode: true,
+      latest_release: { id: published.id, summary: "ok" },
+    });
   });
 });

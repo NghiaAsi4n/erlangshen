@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { loadJsonFile, saveJsonFile } from "@erlangshen/contracts/node";
-import { isDevMode, safeEqual } from "@erlangshen/contracts/server";
+import { openDb, type Db } from "@erlangshen/contracts/db";
+import { isDevMode, requireSecret, safeEqual } from "@erlangshen/contracts/server";
 import type {
   AuthSession,
   DesktopAuthFlow,
@@ -12,341 +12,406 @@ import type {
   WorkspaceMode,
 } from "@erlangshen/contracts";
 
+const PIN_KEY = requireSecret("JWT_SECRET");
 const MAX_PIN_ATTEMPTS = 5;
-const SESSION_IDLE_MS = 30 * 86400_000;
-const DESKTOP_FLOW_RETENTION_MS = 10 * 60_000;
+
+const MIGRATIONS = [
+  `CREATE TABLE users (
+     id text PRIMARY KEY,
+     email text NOT NULL UNIQUE,
+     user_name text,
+     display_name text,
+     role text NOT NULL,
+     is_setup_completed boolean NOT NULL,
+     workspace_mode text,
+     preferred_lang text NOT NULL,
+     preferred_theme text NOT NULL,
+     password_hash text NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     updated_at timestamptz NOT NULL DEFAULT now()
+   );
+   CREATE UNIQUE INDEX users_user_name_key ON users (lower(user_name));
+   CREATE TABLE sessions (
+     id text PRIMARY KEY,
+     user_id text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+     device_label text NOT NULL,
+     user_agent text NOT NULL,
+     ip_address text NOT NULL,
+     refresh_token_hash text NOT NULL UNIQUE,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     last_active_at timestamptz NOT NULL DEFAULT now(),
+     revoked_at timestamptz
+   );
+   CREATE INDEX sessions_user_id_idx ON sessions (user_id);
+   CREATE TABLE pins (
+     purpose text NOT NULL,
+     email text NOT NULL,
+     code_hash text NOT NULL,
+     payload jsonb NOT NULL,
+     verified boolean NOT NULL DEFAULT false,
+     failed_attempts int NOT NULL DEFAULT 0,
+     expires_at timestamptz NOT NULL,
+     PRIMARY KEY (purpose, email)
+   );
+   CREATE TABLE desktop_flows (
+     flow_id text PRIMARY KEY,
+     poll_token_hash text NOT NULL,
+     device_name text NOT NULL,
+     platform text NOT NULL,
+     hwid text NOT NULL,
+     status text NOT NULL DEFAULT 'pending',
+     user_id text REFERENCES users (id) ON DELETE CASCADE,
+     claimed boolean NOT NULL DEFAULT false,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     expires_at timestamptz NOT NULL
+   );`,
+];
 
 /** Published in the README for local work; rejected outside dev mode. */
 const DEV_ACCOUNTS = [
-  { id: "usr_admin_001", email: "admin@erlangshen.app", password: "Admin@123456" },
-  { id: "usr_demo_001", email: "demo@erlangshen.app", password: "Demo@123456" },
-];
+  { id: "usr_admin_001", email: "admin@erlangshen.app", password: "Admin@123456", role: "admin", user_name: "erlangshen_admin", display_name: "Erlang Shen Admin", workspace_mode: "team" },
+  { id: "usr_demo_001", email: "demo@erlangshen.app", password: "Demo@123456", role: "user", user_name: "creator_demo", display_name: "Demo Filmmaker", workspace_mode: "personal" },
+] as const;
+
+/** Revoked sessions and sessions unused for 30 days are both dead. */
+const LIVE = "revoked_at IS NULL AND last_active_at > now() - interval '30 days'";
+const PUBLIC_SESSION = "id, user_id, device_label, user_agent, ip_address, created_at, last_active_at, revoked_at";
+/** A pending flow past its deadline reads as expired without needing a write. */
+const FLOW = `flow_id, device_name, platform, hwid, user_id, created_at, expires_at,
+  CASE WHEN status = 'pending' AND expires_at < now() THEN 'expired' ELSE status END AS status`;
 
 export interface StoredUser extends UserProfile {
   password_hash: string;
 }
 
-export interface StoredSession extends AuthSession {
-  refresh_token_hash: string;
-}
+export type PinPurpose = "register" | "forgot_password" | "change_email_current" | "change_email_new";
 
 export interface PinChallenge {
-  purpose: "register" | "forgot_password" | "change_email_current" | "change_email_new";
+  purpose: PinPurpose;
   email: string;
-  code: string;
-  payload?: Record<string, unknown>;
-  expires_at: number;
+  payload: Record<string, unknown>;
   verified: boolean;
-  failed_attempts: number;
 }
 
-export interface StoredDesktopFlow extends DesktopAuthFlow {
-  poll_token: string;
-  issued_tokens?: {
-    access_token: string;
-    refresh_token: string;
-    user: UserProfile;
-  };
-}
+const USER_PATCH_COLUMNS = [
+  "email",
+  "user_name",
+  "display_name",
+  "role",
+  "is_setup_completed",
+  "workspace_mode",
+  "preferred_lang",
+  "preferred_theme",
+  "password_hash",
+] as const;
+type UserPatch = Partial<Pick<StoredUser, (typeof USER_PATCH_COLUMNS)[number]>>;
+
+/** The email or username was taken between the check and the write. */
+export class ConflictError extends Error {}
+
+const normalize = (email: string) => email.trim().toLowerCase();
+const newId = (prefix: string, bytes = 6) => `${prefix}_${crypto.randomBytes(bytes).toString("hex")}`;
+/** Keyed, because a plain hash of six digits can be reversed by trying them all. */
+const hashPin = (purpose: string, email: string, code: string) =>
+  crypto.createHmac("sha256", PIN_KEY).update(`${purpose}:${email}:${code}`).digest("hex");
 
 export class AuthStore {
-  users = new Map<string, StoredUser>();
-  usersByEmail = new Map<string, string>();
-  sessions = new Map<string, StoredSession>();
-  pins = new Map<string, PinChallenge>();
-  desktopFlows = new Map<string, StoredDesktopFlow>();
-  private dataFile: string | null;
+  private constructor(readonly db: Db) {}
 
-  constructor(dataFile?: string | null) {
-    this.dataFile = dataFile ?? process.env.AUTH_DATA_FILE ?? null;
-    if (this.dataFile) {
-      const saved = loadJsonFile<{ users: StoredUser[]; sessions: StoredSession[] }>(this.dataFile);
-      if (saved?.users?.length) {
-        for (const u of saved.users) {
-          this.users.set(u.id, u);
-          this.usersByEmail.set(u.email.toLowerCase(), u.id);
-        }
-        for (const s of saved.sessions ?? []) {
-          this.sessions.set(s.id, s);
-        }
-        this.rejectDevAccounts();
-        return;
-      }
-    }
-    if (isDevMode()) this.seedDefaults();
-    else this.seedAdminFromEnv();
-    this.persist();
+  static async open(db?: Db): Promise<AuthStore> {
+    const store = new AuthStore(db ?? (await openDb({ schema: "auth_db", migrations: MIGRATIONS })));
+    if (isDevMode()) await store.seedDevAccounts();
+    else await store.prepareProduction();
+    return store;
   }
 
-  /** A data file created in dev mode must not carry its public passwords into production. */
-  private rejectDevAccounts() {
-    if (isDevMode()) return;
+  private async seedDevAccounts() {
+    if ((await this.countUsers()) > 0) return;
+    for (const { password, ...u } of DEV_ACCOUNTS) {
+      await this.db.query(
+        `INSERT INTO users (id, email, user_name, display_name, role, is_setup_completed, workspace_mode,
+           preferred_lang, preferred_theme, password_hash)
+         VALUES ($1, $2, $3, $4, $5, true, $6, 'vi', 'dark', $7) ON CONFLICT DO NOTHING`,
+        [u.id, u.email, u.user_name, u.display_name, u.role, u.workspace_mode, bcrypt.hashSync(password, 10)],
+      );
+    }
+  }
+
+  private async prepareProduction() {
+    // A database first used in dev mode must not carry its public passwords into production
     for (const { id, password } of DEV_ACCOUNTS) {
-      const user = this.users.get(id);
+      const user = await this.getUser(id);
       if (user && bcrypt.compareSync(password, user.password_hash)) {
-        throw new Error(`${user.email} still uses its public dev password; use a fresh AUTH_DATA_FILE outside dev mode.`);
+        throw new Error(`${user.email} still uses its public dev password; use a fresh database outside dev mode.`);
       }
     }
-  }
-
-  private seedAdminFromEnv() {
     const email = process.env.ADMIN_EMAIL?.trim();
     const password = process.env.ADMIN_PASSWORD;
-    if (!email || !password) return;
+    if (!email || !password || (await this.countUsers()) > 0) return;
     if (password.length < 12 || DEV_ACCOUNTS.some((a) => a.password === password)) {
       throw new Error("ADMIN_PASSWORD must be a private value of at least 12 characters.");
     }
-    this.createUser({ email, password, role: "admin" });
+    await this.createUser({ email, password_hash: bcrypt.hashSync(password, 10), role: "admin" });
   }
 
-  persist() {
-    if (!this.dataFile) return;
-    saveJsonFile(this.dataFile, {
-      users: Array.from(this.users.values()),
-      sessions: Array.from(this.sessions.values()),
-    });
-  }
-
-  private seedDefaults() {
-    const now = new Date().toISOString();
-    const admin: StoredUser = {
-      id: DEV_ACCOUNTS[0].id,
-      email: DEV_ACCOUNTS[0].email,
-      user_name: "erlangshen_admin",
-      display_name: "Erlang Shen Admin",
-      role: "admin",
-      is_setup_completed: true,
-      workspace_mode: "team",
-      preferred_lang: "vi",
-      preferred_theme: "dark",
-      password_hash: bcrypt.hashSync(DEV_ACCOUNTS[0].password, 10),
-      created_at: now,
-      updated_at: now,
-    };
-    const demo: StoredUser = {
-      id: DEV_ACCOUNTS[1].id,
-      email: DEV_ACCOUNTS[1].email,
-      user_name: "creator_demo",
-      display_name: "Demo Filmmaker",
-      role: "user",
-      is_setup_completed: true,
-      workspace_mode: "personal",
-      preferred_lang: "vi",
-      preferred_theme: "dark",
-      password_hash: bcrypt.hashSync(DEV_ACCOUNTS[1].password, 10),
-      created_at: now,
-      updated_at: now,
-    };
-    for (const u of [admin, demo]) {
-      this.users.set(u.id, u);
-      this.usersByEmail.set(u.email.toLowerCase(), u.id);
-    }
-  }
+  // Users
 
   toPublicUser(u: StoredUser): UserProfile {
     const { password_hash: _ph, ...rest } = u;
     return rest;
   }
 
-  findByEmail(email: string): StoredUser | undefined {
-    const id = this.usersByEmail.get(email.trim().toLowerCase());
-    return id ? this.users.get(id) : undefined;
+  async countUsers(): Promise<number> {
+    return (await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM users"))[0].n;
   }
 
-  isUsernameTaken(username: string, excludeUserId?: string): boolean {
-    const target = username.trim().toLowerCase();
-    for (const u of this.users.values()) {
-      if (u.id === excludeUserId) continue;
-      if (u.user_name?.toLowerCase() === target) return true;
-    }
-    return false;
+  async listUsers(search = ""): Promise<UserProfile[]> {
+    const rows = await this.db.query<StoredUser>(
+      `SELECT * FROM users WHERE $1 = '' OR strpos(email, $1) > 0 OR strpos(lower(user_name), $1) > 0
+       ORDER BY created_at, id`,
+      [search.toLowerCase()],
+    );
+    return rows.map((u) => this.toPublicUser(u));
   }
 
-  createUser(params: {
+  async getUser(id: string): Promise<StoredUser | undefined> {
+    return (await this.db.query<StoredUser>("SELECT * FROM users WHERE id = $1", [id]))[0];
+  }
+
+  async findByEmail(email: string): Promise<StoredUser | undefined> {
+    return (await this.db.query<StoredUser>("SELECT * FROM users WHERE email = $1", [normalize(email)]))[0];
+  }
+
+  async isUsernameTaken(username: string, excludeUserId: string): Promise<boolean> {
+    const rows = await this.db.query("SELECT 1 FROM users WHERE lower(user_name) = lower($1) AND id <> $2", [
+      username.trim(),
+      excludeUserId,
+    ]);
+    return rows.length > 0;
+  }
+
+  async createUser(params: {
     email: string;
-    password: string;
+    password_hash: string;
     preferred_lang?: LangCode;
     preferred_theme?: ThemeMode;
     role?: UserRole;
-  }): StoredUser {
-    const now = new Date().toISOString();
-    const user: StoredUser = {
-      id: `usr_${crypto.randomBytes(6).toString("hex")}`,
-      email: params.email.trim().toLowerCase(),
-      user_name: null,
-      display_name: null,
-      role: params.role ?? "user",
-      is_setup_completed: false,
-      workspace_mode: null,
-      preferred_lang: params.preferred_lang ?? "vi",
-      preferred_theme: params.preferred_theme ?? "dark",
-      password_hash: bcrypt.hashSync(params.password, 10),
-      created_at: now,
-      updated_at: now,
-    };
-    this.users.set(user.id, user);
-    this.usersByEmail.set(user.email, user.id);
-    this.persist();
+  }): Promise<StoredUser> {
+    const [user] = await this.db.query<StoredUser>(
+      `INSERT INTO users (id, email, role, is_setup_completed, preferred_lang, preferred_theme, password_hash)
+       VALUES ($1, $2, $3, false, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING *`,
+      [
+        newId("usr"),
+        normalize(params.email),
+        params.role ?? "user",
+        params.preferred_lang ?? "vi",
+        params.preferred_theme ?? "dark",
+        params.password_hash,
+      ],
+    );
+    if (!user) throw new ConflictError("Email is already registered");
     return user;
   }
 
-  updateUser(id: string, patch: Partial<Omit<StoredUser, "id" | "created_at">>): StoredUser | undefined {
-    const existing = this.users.get(id);
-    if (!existing) return undefined;
-    if (patch.email && patch.email.toLowerCase() !== existing.email) {
-      this.usersByEmail.delete(existing.email);
-      this.usersByEmail.set(patch.email.toLowerCase(), id);
+  async updateUser(id: string, patch: UserPatch): Promise<StoredUser | undefined> {
+    const columns = USER_PATCH_COLUMNS.filter((k) => patch[k] !== undefined);
+    const values = columns.map((k) => (k === "email" ? normalize(patch.email!) : patch[k]));
+    const assignments = [...columns.map((k, i) => `${k} = $${i + 2}`), "updated_at = now()"].join(", ");
+    try {
+      return (
+        await this.db.query<StoredUser>(`UPDATE users SET ${assignments} WHERE id = $1 RETURNING *`, [id, ...values])
+      )[0];
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") throw new ConflictError("Email or username is already taken");
+      throw err;
     }
-    const updated: StoredUser = {
-      ...existing,
-      ...patch,
-      email: patch.email ? patch.email.toLowerCase() : existing.email,
-      updated_at: new Date().toISOString(),
-    };
-    this.users.set(id, updated);
-    this.persist();
-    return updated;
   }
 
-  createPin(purpose: PinChallenge["purpose"], email: string, payload?: Record<string, unknown>): PinChallenge {
+  // PINs
+
+  /** Replaces any earlier challenge and returns the code, which is not stored in clear. */
+  async createPin(purpose: PinPurpose, rawEmail: string, payload: Record<string, unknown> = {}): Promise<string> {
+    const email = normalize(rawEmail);
     const code = String(crypto.randomInt(100000, 1000000));
-    const key = `${purpose}:${email.trim().toLowerCase()}`;
-    for (const [k, p] of this.pins) {
-      if (p.expires_at < Date.now()) this.pins.delete(k);
-    }
-    const challenge: PinChallenge = {
-      purpose,
-      email: email.trim().toLowerCase(),
-      code,
-      payload,
-      expires_at: Date.now() + 10 * 60 * 1000,
-      verified: false,
-      failed_attempts: 0,
-    };
-    this.pins.set(key, challenge);
-    return challenge;
+    await this.db.query("DELETE FROM pins WHERE expires_at < now()");
+    await this.db.query(
+      `INSERT INTO pins (purpose, email, code_hash, payload, expires_at)
+       VALUES ($1, $2, $3, $4::jsonb, now() + interval '10 minutes')
+       ON CONFLICT (purpose, email) DO UPDATE SET code_hash = excluded.code_hash, payload = excluded.payload,
+         verified = false, failed_attempts = 0, expires_at = excluded.expires_at`,
+      [purpose, email, hashPin(purpose, email, code), JSON.stringify(payload)],
+    );
+    return code;
   }
 
-  getPin(purpose: PinChallenge["purpose"], email: string): PinChallenge | undefined {
-    const key = `${purpose}:${email.trim().toLowerCase()}`;
-    const p = this.pins.get(key);
-    if (!p || p.expires_at < Date.now()) return undefined;
-    return p;
+  async getPin(purpose: PinPurpose, email: string): Promise<PinChallenge | undefined> {
+    const rows = await this.db.query<PinChallenge>(
+      "SELECT purpose, email, payload, verified FROM pins WHERE purpose = $1 AND email = $2 AND expires_at > now()",
+      [purpose, normalize(email)],
+    );
+    return rows[0];
   }
 
   /** Returns the challenge when the code matches; discards it after too many wrong guesses. */
-  checkPin(purpose: PinChallenge["purpose"], email: string, code: string): PinChallenge | undefined {
-    const challenge = this.getPin(purpose, email);
-    if (!challenge) return undefined;
-    if (safeEqual(challenge.code, code)) return challenge;
-    challenge.failed_attempts += 1;
-    if (challenge.failed_attempts >= MAX_PIN_ATTEMPTS) this.deletePin(purpose, email);
-    return undefined;
+  async checkPin(purpose: PinPurpose, rawEmail: string, code: string): Promise<PinChallenge | undefined> {
+    const email = normalize(rawEmail);
+    return this.db.tx(async (sql) => {
+      // Row lock, so parallel guesses cannot exceed the attempt limit
+      const [pin] = await sql.query<PinChallenge & { code_hash: string; failed_attempts: number }>(
+        "SELECT * FROM pins WHERE purpose = $1 AND email = $2 AND expires_at > now() FOR UPDATE",
+        [purpose, email],
+      );
+      if (!pin) return undefined;
+      if (safeEqual(pin.code_hash, hashPin(purpose, email, code))) return pin;
+      if (pin.failed_attempts + 1 >= MAX_PIN_ATTEMPTS) {
+        await sql.query("DELETE FROM pins WHERE purpose = $1 AND email = $2", [purpose, email]);
+      } else {
+        await sql.query("UPDATE pins SET failed_attempts = failed_attempts + 1 WHERE purpose = $1 AND email = $2", [
+          purpose,
+          email,
+        ]);
+      }
+      return undefined;
+    });
   }
 
-  deletePin(purpose: PinChallenge["purpose"], email: string) {
-    this.pins.delete(`${purpose}:${email.trim().toLowerCase()}`);
+  async markPinVerified(purpose: PinPurpose, email: string): Promise<void> {
+    await this.db.query("UPDATE pins SET verified = true WHERE purpose = $1 AND email = $2", [purpose, normalize(email)]);
   }
 
-  createSession(params: {
+  async deletePin(purpose: PinPurpose, email: string): Promise<void> {
+    await this.db.query("DELETE FROM pins WHERE purpose = $1 AND email = $2", [purpose, normalize(email)]);
+  }
+
+  // Sessions
+
+  async createSession(params: {
     user_id: string;
     refresh_token: string;
     device_label: string;
     user_agent: string;
     ip_address: string;
-  }): StoredSession {
-    const now = new Date().toISOString();
-    const session: StoredSession = {
-      id: `ses_${crypto.randomBytes(6).toString("hex")}`,
-      user_id: params.user_id,
-      device_label: params.device_label,
-      user_agent: params.user_agent,
-      ip_address: params.ip_address,
-      refresh_token_hash: hashToken(params.refresh_token),
-      created_at: now,
-      last_active_at: now,
-      revoked_at: null,
-    };
-    for (const [id, s] of this.sessions) {
-      if (!this.isLive(s)) this.sessions.delete(id);
-    }
-    this.sessions.set(session.id, session);
-    this.persist();
+  }): Promise<AuthSession> {
+    await this.db.query(`DELETE FROM sessions WHERE user_id = $1 AND NOT (${LIVE})`, [params.user_id]);
+    const [session] = await this.db.query<AuthSession>(
+      `INSERT INTO sessions (id, user_id, device_label, user_agent, ip_address, refresh_token_hash)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${PUBLIC_SESSION}`,
+      [
+        newId("ses"),
+        params.user_id,
+        params.device_label,
+        params.user_agent,
+        params.ip_address,
+        hashToken(params.refresh_token),
+      ],
+    );
     return session;
   }
 
-  /** Revoked sessions and sessions unused for 30 days are both dead. */
-  private isLive(s: StoredSession): boolean {
-    return !s.revoked_at && Date.now() - Date.parse(s.last_active_at) < SESSION_IDLE_MS;
+  async isSessionActive(sessionId: string, userId: string): Promise<boolean> {
+    const rows = await this.db.query(`SELECT 1 FROM sessions WHERE id = $1 AND user_id = $2 AND ${LIVE}`, [
+      sessionId,
+      userId,
+    ]);
+    return rows.length > 0;
   }
 
-  isSessionActive(sessionId: string, userId: string): boolean {
-    const s = this.sessions.get(sessionId);
-    return Boolean(s && s.user_id === userId && this.isLive(s));
+  /** Finds a live session by its refresh token and records the activity. */
+  async touchSession(refreshToken: string): Promise<AuthSession | undefined> {
+    const rows = await this.db.query<AuthSession>(
+      `UPDATE sessions SET last_active_at = now() WHERE refresh_token_hash = $1 AND ${LIVE} RETURNING ${PUBLIC_SESSION}`,
+      [hashToken(refreshToken)],
+    );
+    return rows[0];
   }
 
-  findSessionByRefreshToken(refreshToken: string): StoredSession | undefined {
-    const h = hashToken(refreshToken);
-    for (const s of this.sessions.values()) {
-      if (s.refresh_token_hash === h && this.isLive(s)) return s;
-    }
-    return undefined;
+  async listUserSessions(userId: string, currentRefreshToken?: string): Promise<AuthSession[]> {
+    return this.db.query<AuthSession>(
+      `SELECT ${PUBLIC_SESSION}, refresh_token_hash = $2 AS is_current FROM sessions
+       WHERE user_id = $1 AND ${LIVE} ORDER BY last_active_at DESC`,
+      [userId, currentRefreshToken ? hashToken(currentRefreshToken) : ""],
+    );
   }
 
-  listUserSessions(userId: string, currentRefreshToken?: string): AuthSession[] {
-    const currentHash = currentRefreshToken ? hashToken(currentRefreshToken) : null;
-    const out: AuthSession[] = [];
-    for (const s of this.sessions.values()) {
-      if (s.user_id === userId && this.isLive(s)) {
-        const { refresh_token_hash: _rh, ...pub } = s;
-        out.push({ ...pub, is_current: currentHash ? s.refresh_token_hash === currentHash : false });
-      }
-    }
-    return out;
+  async listAllSessions(): Promise<AuthSession[]> {
+    return this.db.query<AuthSession>(`SELECT ${PUBLIC_SESSION} FROM sessions WHERE ${LIVE} ORDER BY last_active_at DESC`);
   }
 
-  revokeSession(sessionId: string): boolean {
-    const s = this.sessions.get(sessionId);
-    if (!s || s.revoked_at) return false;
-    s.revoked_at = new Date().toISOString();
-    this.persist();
-    return true;
+  /** Pass `userId` to only revoke a session that belongs to that user. */
+  async revokeSession(sessionId: string, userId?: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `UPDATE sessions SET revoked_at = now()
+       WHERE id = $1 AND revoked_at IS NULL AND ($2::text IS NULL OR user_id = $2) RETURNING id`,
+      [sessionId, userId ?? null],
+    );
+    return rows.length > 0;
   }
 
-  revokeAllUserSessions(userId: string, exceptRefreshToken?: string): number {
-    const keepHash = exceptRefreshToken ? hashToken(exceptRefreshToken) : null;
-    let count = 0;
-    const now = new Date().toISOString();
-    for (const s of this.sessions.values()) {
-      if (s.user_id === userId && !s.revoked_at) {
-        if (keepHash && s.refresh_token_hash === keepHash) continue;
-        s.revoked_at = now;
-        count++;
-      }
-    }
-    if (count > 0) this.persist();
-    return count;
+  async revokeByRefreshToken(refreshToken: string): Promise<void> {
+    await this.db.query("UPDATE sessions SET revoked_at = now() WHERE refresh_token_hash = $1 AND revoked_at IS NULL", [
+      hashToken(refreshToken),
+    ]);
   }
 
-  createDesktopFlow(params: { device_name: string; platform: string; hwid: string }): StoredDesktopFlow {
-    const now = Date.now();
+  async revokeAllUserSessions(userId: string, exceptRefreshToken?: string): Promise<number> {
+    const rows = await this.db.query(
+      `UPDATE sessions SET revoked_at = now()
+       WHERE user_id = $1 AND revoked_at IS NULL AND refresh_token_hash <> $2 RETURNING id`,
+      [userId, exceptRefreshToken ? hashToken(exceptRefreshToken) : ""],
+    );
+    return rows.length;
+  }
+
+  // Desktop pairing
+
+  async createDesktopFlow(params: {
+    device_name: string;
+    platform: string;
+    hwid: string;
+  }): Promise<{ flow_id: string; poll_token: string; expires_at: string }> {
+    const pollToken = newId("pt", 16);
     // Kept a little past expiry so the desktop app can still read the final status
-    for (const [id, f] of this.desktopFlows) {
-      if (Date.parse(f.expires_at) + DESKTOP_FLOW_RETENTION_MS < now) this.desktopFlows.delete(id);
-    }
-    const flow: StoredDesktopFlow = {
-      flow_id: `df_${crypto.randomBytes(12).toString("hex")}`,
-      poll_token: `pt_${crypto.randomBytes(16).toString("hex")}`,
-      device_name: params.device_name,
-      platform: params.platform,
-      hwid: params.hwid,
-      status: "pending",
-      user_id: null,
-      created_at: new Date(now).toISOString(),
-      expires_at: new Date(now + 5 * 60 * 1000).toISOString(),
-    };
-    this.desktopFlows.set(flow.flow_id, flow);
-    return flow;
+    await this.db.query("DELETE FROM desktop_flows WHERE expires_at < now() - interval '10 minutes'");
+    const [flow] = await this.db.query<{ flow_id: string; expires_at: string }>(
+      `INSERT INTO desktop_flows (flow_id, poll_token_hash, device_name, platform, hwid, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '5 minutes') RETURNING flow_id, expires_at`,
+      [newId("df", 12), hashToken(pollToken), params.device_name, params.platform, params.hwid],
+    );
+    return { ...flow, poll_token: pollToken };
+  }
+
+  async getDesktopFlow(flowId: string): Promise<DesktopAuthFlow | undefined> {
+    return (await this.db.query<DesktopAuthFlow>(`SELECT ${FLOW} FROM desktop_flows WHERE flow_id = $1`, [flowId]))[0];
+  }
+
+  /** Same, for the desktop app that started the flow. */
+  async pollDesktopFlow(flowId: string, pollToken: string): Promise<DesktopAuthFlow | undefined> {
+    const rows = await this.db.query<DesktopAuthFlow>(
+      `SELECT ${FLOW} FROM desktop_flows WHERE flow_id = $1 AND poll_token_hash = $2`,
+      [flowId, hashToken(pollToken)],
+    );
+    return rows[0];
+  }
+
+  /** Answers a pending flow once; returns undefined if it was already answered or has expired. */
+  async decideDesktopFlow(flowId: string, userId: string, approve: boolean): Promise<DesktopAuthFlow | undefined> {
+    const rows = await this.db.query<DesktopAuthFlow>(
+      `UPDATE desktop_flows SET status = $2, user_id = $3
+       WHERE flow_id = $1 AND status = 'pending' AND expires_at > now() RETURNING ${FLOW}`,
+      [flowId, approve ? "authorized" : "denied", approve ? userId : null],
+    );
+    return rows[0];
+  }
+
+  /** True for exactly one caller, who may then be given tokens. */
+  async claimDesktopFlow(flowId: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `UPDATE desktop_flows SET claimed = true
+       WHERE flow_id = $1 AND status = 'authorized' AND NOT claimed AND expires_at > now() - interval '10 minutes'
+       RETURNING flow_id`,
+      [flowId],
+    );
+    return rows.length > 0;
   }
 }
 

@@ -1,15 +1,26 @@
 import jwt from "jsonwebtoken";
 import { requireSecret } from "@erlangshen/contracts/server";
 import { describe, expect, it, vi } from "vitest";
-import { createLicenseApp, LicenseStore } from "./app.js";
+import type { Db } from "@erlangshen/contracts/db";
+import { createLicenseApp } from "./app.js";
+import { LicenseStore, paymentAccount } from "./store.js";
 
 const bearer = (sub: string, role: "user" | "admin" = "user") =>
   `Bearer ${jwt.sign({ sub, role }, requireSecret("JWT_SECRET"))}`;
 const json = { "Content-Type": "application/json" };
 
+// Starting an embedded database takes seconds, so tests share one and begin from empty tables
+let db: Db | undefined;
+async function setup() {
+  db ??= (await LicenseStore.open()).db;
+  await db.query("TRUNCATE subscriptions, devices, orders, banned_hwids, quota_events");
+  const store = await LicenseStore.open(db);
+  return { store, app: createLicenseApp(store) };
+}
+
 describe("license-service", () => {
   it("upgrades plan, registers HWID device, enforces ban, and tracks quota", async () => {
-    const app = createLicenseApp();
+    const { app } = await setup();
 
     const subRes = await app.request("/auth/subscription", {
       method: "POST",
@@ -41,7 +52,7 @@ describe("license-service", () => {
   });
 
   it("handles entitlements and VietQR checkout order lifecycle", async () => {
-    const app = createLicenseApp();
+    const { app } = await setup();
 
     const entBefore = await app.request("/auth/entitlements", {
       headers: { Authorization: bearer("usr_checkout_1") },
@@ -92,7 +103,7 @@ describe("license-service", () => {
   });
 
   it("ignores identity headers and requires the secret on internal routes", async () => {
-    const app = createLicenseApp();
+    const { app } = await setup();
     const spoof = { "x-user-id": "attacker", "x-user-role": "admin" };
     expect((await app.request("/admin/devices", { headers: spoof })).status).toBe(403);
     expect((await app.request("/auth/subscription", { headers: spoof })).status).toBe(401);
@@ -109,7 +120,7 @@ describe("license-service", () => {
   });
 
   it("does not let users upgrade or confirm their own order outside dev mode", async () => {
-    const app = createLicenseApp();
+    const { app } = await setup();
     const headers = { ...json, Authorization: bearer("usr_buyer") };
     const order = (await (
       await app.request("/auth/checkout/orders", { method: "POST", headers, body: JSON.stringify({ plan: "pro" }) })
@@ -130,7 +141,7 @@ describe("license-service", () => {
   });
 
   it("enforces the plan's workstation limit, including zero on the free plan", async () => {
-    const app = createLicenseApp();
+    const { app } = await setup();
     const headers = { ...json, Authorization: bearer("usr_limits") };
     const register = async (hwid: string) =>
       (await app.request("/auth/devices/register", { method: "POST", headers, body: JSON.stringify({ hwid, device_name: "PC" }) }))
@@ -142,15 +153,62 @@ describe("license-service", () => {
   });
 
   it("refuses to confirm an order after it expires", async () => {
-    const store = new LicenseStore();
-    const app = createLicenseApp(store);
-    const order = store.createOrder("usr_late", "pro", "monthly");
-    order.expires_at = new Date(Date.now() - 1000).toISOString();
+    const { store, app } = await setup();
+    const order = await store.createOrder("usr_late", "pro", "monthly", paymentAccount()!);
+    await store.db.query("UPDATE orders SET expires_at = now() - interval '1 second'");
     const res = await app.request(`/auth/checkout/orders/${order.id}/confirm`, {
       method: "POST",
       headers: { Authorization: bearer("usr_late") },
     });
     expect(res.status).toBe(409);
-    expect(store.getOrCreateSub("usr_late").plan).toBe("free");
+    expect((await store.getSubscription("usr_late")).plan).toBe("free");
+  });
+
+  it("never spends more credits than the plan has, even in parallel", async () => {
+    const { store } = await setup();
+    const results = await Promise.all(Array.from({ length: 5 }, () => store.consumeQuota("usr_free", 30, "test")));
+    expect(results.filter(Boolean)).toHaveLength(3);
+    expect((await store.getSubscription("usr_free")).used_quota_credits).toBe(90);
+    await store.refundQuota("usr_free", 30, "test");
+    expect((await store.getSubscription("usr_free")).used_quota_credits).toBe(60);
+  });
+
+  it("resets the quota each month and ends a plan that was not renewed", async () => {
+    const { store } = await setup();
+    await store.setPlan("usr_a", "pro", "monthly");
+    await store.consumeQuota("usr_a", 500, "test");
+    await store.db.query("UPDATE subscriptions SET quota_month = quota_month - interval '1 month'");
+    expect(await store.getSubscription("usr_a")).toMatchObject({ plan: "pro", used_quota_credits: 0 });
+    await store.db.query("UPDATE subscriptions SET renews_at = now() - interval '1 second'");
+    expect(await store.getSubscription("usr_a")).toMatchObject({ plan: "free", max_workstations: 0, renews_at: null });
+  });
+
+  it("grants a paid order once and refuses to approve a canceled one", async () => {
+    const { store } = await setup();
+    const order = await store.createOrder("usr_b", "plus", "monthly", paymentAccount()!);
+    const first = await store.markOrderPaid(order.id);
+    const second = await store.markOrderPaid(order.id);
+    expect(second?.subscription.renews_at).toBe(first?.subscription.renews_at);
+    expect(await store.cancelOrder(order.id)).toBeUndefined();
+    const canceled = await store.createOrder("usr_b", "ultra", "monthly", paymentAccount()!);
+    await store.cancelOrder(canceled.id);
+    expect(await store.markOrderPaid(canceled.id, { allowExpired: true })).toBeUndefined();
+  });
+
+  it("does not take orders without a configured bank account outside dev mode", async () => {
+    const { app } = await setup();
+    const headers = { ...json, Authorization: bearer("usr_c") };
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VIETQR_ACCOUNT_NO", "");
+    try {
+      const res = await app.request("/auth/checkout/orders", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      expect(res.status).toBe(503);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

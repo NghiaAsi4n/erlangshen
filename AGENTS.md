@@ -27,18 +27,42 @@ Assume another agent is working in this repository unless the user says otherwis
   anywhere else.
 - If two tasks need the same file, say so and let the user decide the order. `package-lock.json`,
   `packages/contracts` and `docker-compose.yml` are the usual collisions.
-- After the branch is merged, remove it with `git worktree remove <path>` and `git branch -d <branch>`.
+- When removing a merged branch, use `git worktree remove <path>` and `git branch -d <branch>`.
   If either refuses, there is unsaved work: stop and ask, never force.
 
 ## 2. Commits and merging
 
-- Commit, push or open a pull request only when the user asks.
-- Never commit or push directly to `main`. Changes reach it through a pull request.
-- Stage files by name. Never use `git add -A`, `git add .` or `git commit -a`: they sweep up other
-  people's work.
+The user has approved this flow in advance. When a task is finished, commit, push and merge it without
+asking and without leaving a manual step for the user.
+
+**Before every commit, check that it holds only your own work from this task:**
+
+1. Run `git status --short` and read `git diff` for every file you plan to stage. A worktree can contain
+   changes you did not make.
+2. Stage by path: `git add <file> ...`. Never use `git add -A`, `git add .`, `git add <folder>` or
+   `git commit -a`. If a file also contains someone else's edits, stage only your hunks.
+3. Read `git diff --cached`. Unstage anything you cannot explain as part of this task, and look for
+   secrets, debug output and generated files.
+4. Commit, then compare `git show --stat HEAD` with what you meant to change.
+
+Leave other changes where they are: do not commit, stash, revert or delete them. Mention them in your report.
+
+**Before every push,** read `git log --stat origin/main..HEAD` and make sure each commit belongs to this task.
+
+**Merging into `main`:**
+
+1. Finish the checks in section 4, then `git fetch origin` and `git merge origin/main` into your branch.
+2. Push the branch and wait until `CI passed` succeeds on that exact commit.
+3. Run `git push origin HEAD:main`. It only fast-forwards; if it is rejected, `main` has moved, so start
+   again from step 1. Never push a commit to `main` that CI has not passed.
+4. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has
+   no uncommitted changes.
+
+- Merge only your own branch. Never merge another agent's branch unless the user asks.
 - One purpose per commit, using Conventional Commits (`fix(auth): expire idle sessions`). A security fix
   must not be hidden inside a feature commit.
-- Never force-push a shared branch or rewrite pushed history.
+- Still ask first before force-pushing, rewriting pushed history, or merging when CI fails or a check was
+  skipped. The approvals in section 6 also still apply.
 
 ## 3. Shared machine
 

@@ -16,11 +16,13 @@ import type {
 import { Check, Cpu, CreditCard, LogOut, Minus, Monitor, Settings, Shield } from "lucide-react";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getAccessToken, updateStoredUser } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 type TabId = "overview" | "devices" | "orders" | "sessions" | "settings";
 
 export default function PortalPage() {
   const router = useRouter();
+  const { setLang, t } = useLang();
   const [tab, setTab] = useState<TabId>("overview");
   const [user, setUser] = useState<UserProfile | null>(null);
   const [sub, setSub] = useState<SubscriptionRecord | null>(null);
@@ -74,7 +76,8 @@ export default function PortalPage() {
     const res = await api.updatePreferences(patch);
     setUser(res.user);
     updateStoredUser(res.user);
-    setSaveMsg("Đã lưu tùy chọn tài khoản.");
+    if (patch.preferred_lang) setLang(patch.preferred_lang);
+    setSaveMsg(t("Đã lưu tùy chọn tài khoản.", "Account preferences saved."));
   }
 
   async function handleLogout() {

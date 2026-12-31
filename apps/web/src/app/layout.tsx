@@ -1,28 +1,9 @@
 import type { Metadata } from "next";
-import { Exo_2, Geist_Mono, Michroma, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-grotesk",
-});
-const exo2 = Exo_2({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-eurostile",
-});
-const michroma = Michroma({
-  subsets: ["latin"],
-  weight: ["400"],
-  variable: "--font-extended",
-});
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-geist-mono",
-});
+import { SmoothScroll } from "@/components/SmoothScroll";
+import { LanguageProvider } from "@/lib/i18n";
 
 export const metadata: Metadata = {
   title: "ERLANG SHEN — Creative Film For You",
@@ -32,14 +13,22 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="vi"
-      className={`${spaceGrotesk.variable} ${exo2.variable} ${michroma.variable} ${geistMono.variable}`}
-    >
+    <html lang="vi">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Michroma&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        />
+      </head>
       <body className="min-h-screen bg-black text-white antialiased selection:bg-white selection:text-black">
-        <Navbar />
-        <main>{children}</main>
-        <Footer />
+        <LanguageProvider>
+          <SmoothScroll />
+          <Navbar />
+          <main>{children}</main>
+          <Footer />
+        </LanguageProvider>
       </body>
     </html>
   );

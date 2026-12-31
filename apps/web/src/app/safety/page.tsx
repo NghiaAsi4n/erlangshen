@@ -1,4 +1,7 @@
+"use client";
+
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 const PILLARS = [
   {
@@ -24,12 +27,16 @@ const PILLARS = [
 ];
 
 export default function SafetyPage() {
+  const { t } = useLang();
   return (
     <div className="mx-auto max-w-5xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="POLICIES // TRUST & SAFETY"
-        title="An toàn & Đạo đức AI"
-        description="Bốn nguyên tắc cốt lõi bảo vệ người sáng tạo, quyền riêng tư dữ liệu cục bộ và tính minh bạch trong quy trình sản xuất phim có AI hỗ trợ."
+        eyebrow={t("CHÍNH SÁCH // AN TOÀN & ĐẠO ĐỨC AI", "POLICIES // TRUST & SAFETY")}
+        title={t("An toàn & Đạo đức AI", "AI Trust & Safety")}
+        description={t(
+          "Bốn nguyên tắc cốt lõi bảo vệ người sáng tạo, quyền riêng tư dữ liệu cục bộ và tính minh bạch trong quy trình sản xuất phim có AI hỗ trợ.",
+          "Four core principles protecting creators, local-first data privacy, and transparency in AI-assisted film production.",
+        )}
         meta="UPDATED: DEC 2026"
       />
 

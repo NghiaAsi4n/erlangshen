@@ -5,6 +5,7 @@ import { Check, Copy } from "lucide-react";
 import type { PromptPreset } from "@erlangshen/contracts";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 const FALLBACK_PRESETS: PromptPreset[] = [
   {
@@ -61,6 +62,7 @@ const CHANNELS = [
 ];
 
 export default function CommunityPage() {
+  const { t } = useLang();
   const [presets, setPresets] = useState<PromptPreset[]>(FALLBACK_PRESETS);
   const [selectedId, setSelectedId] = useState(FALLBACK_PRESETS[0].id);
   const [tempo, setTempo] = useState<0.85 | 1.0 | 1.25>(1.0);
@@ -86,9 +88,12 @@ export default function CommunityPage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="COMMUNITY // PRESETS & CHANNELS"
-        title="Cộng đồng sáng tạo"
-        description="Chia sẻ preset nhịp phim, cấu trúc prompt đạo diễn và file dự án .esproj cùng các nhà sáng tạo Erlang Shen."
+        eyebrow={t("CỘNG ĐỒNG // PRESET & KÊNH", "COMMUNITY // PRESETS & CHANNELS")}
+        title={t("Cộng đồng sáng tạo", "Creator Community")}
+        description={t(
+          "Chia sẻ preset nhịp phim, cấu trúc prompt đạo diễn và file dự án .esproj cùng các nhà sáng tạo Erlang Shen.",
+          "Share narrative pacing presets, director prompts, and .esproj project templates with Erlang Shen creators.",
+        )}
         meta="OPEN PRESET CATALOG"
       />
 

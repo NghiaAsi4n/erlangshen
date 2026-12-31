@@ -5,26 +5,30 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { AUTH_CHANGE_EVENT, type UserProfile } from "@erlangshen/contracts";
+import { ErlangLogoMark } from "@/components/ErlangLogoMark";
+import { LangToggle } from "@/components/LangToggle";
 import { getStoredUser } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 const LIGHT_ROUTES = new Set(["/brand", "/about"]);
 
-const NAV_LINKS = [
-  { href: "/download", label: "Tải xuống" },
-  { href: "/pricing", label: "Bảng giá" },
-  { href: "/analyse", label: "Engine" },
-  { href: "/project", label: "Projects" },
-  { href: "/support", label: "Hỗ trợ" },
-  { href: "/contact", label: "Liên hệ" },
-];
-
 export function Navbar() {
   const pathname = usePathname();
+  const { t } = useLang();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isLight = LIGHT_ROUTES.has(pathname) && !scrolled;
+
+  const navLinks = [
+    { href: "/download", label: t("Tải xuống", "Download") },
+    { href: "/pricing", label: t("Bảng giá", "Pricing") },
+    { href: "/analyse", label: t("Phân tích", "Analyse") },
+    { href: "/project", label: t("Dự án", "Projects") },
+    { href: "/support", label: t("Hỗ trợ", "Support") },
+    { href: "/contact", label: t("Liên hệ", "Contact") },
+  ];
 
   useEffect(() => {
     const sync = () => setUser(getStoredUser());
@@ -56,30 +60,26 @@ export function Navbar() {
   return (
     <>
       <header
-        className={`fixed inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-6 px-6 transition-colors duration-200 md:px-12 ${inkClass} ${bgStyle}`}
+        className={`fixed inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-4 px-6 transition-colors duration-200 md:px-10 ${inkClass} ${bgStyle}`}
       >
-        <Link href="/" className="group flex items-center gap-3 select-none">
-          <svg
-            viewBox="0 0 250 200"
-            className={`h-5 w-auto fill-current transition-transform duration-300 group-hover:scale-105 ${inkClass}`}
+        <Link href="/" className="group flex shrink-0 items-center gap-3 select-none">
+          <ErlangLogoMark
+            className={`h-6 w-auto transition-transform duration-300 group-hover:scale-105 ${isLight ? "text-black" : "text-[#EAE6DC]"}`}
             aria-label="ERLANG SHEN logo"
-          >
-            <polygon points="105,0 212,0 92,112 0,112" />
-            <polygon points="158,88 250,88 145,200 38,200" />
-          </svg>
-          <span className="font-eurostile-extended text-sm font-bold tracking-[0.26em] transition-opacity group-hover:opacity-80">
+          />
+          <span className="font-eurostile-extended text-sm font-bold tracking-[0.24em] whitespace-nowrap transition-opacity group-hover:opacity-80">
             ERLANG SHEN
           </span>
         </Link>
 
-        <nav className="ml-auto flex items-center gap-4 lg:gap-7">
-          {NAV_LINKS.map((item) => {
+        <nav className="ml-auto flex items-center gap-3 lg:gap-5 xl:gap-6">
+          {navLinks.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`hidden font-eurostile text-xs font-medium uppercase tracking-[0.18em] transition-colors lg:inline-flex ${
+                className={`hidden whitespace-nowrap font-eurostile text-xs font-medium uppercase tracking-[0.16em] transition-colors lg:inline-flex ${
                   active ? `${inkClass} underline underline-offset-4` : mutedInkClass
                 }`}
               >
@@ -90,27 +90,28 @@ export function Navbar() {
           {user?.role === "admin" && (
             <Link
               href="/admin"
-              className={`hidden font-eurostile text-xs font-medium uppercase tracking-[0.18em] underline underline-offset-4 lg:inline-flex ${inkClass}`}
+              className={`hidden whitespace-nowrap font-eurostile text-xs font-medium uppercase tracking-[0.16em] underline underline-offset-4 lg:inline-flex ${inkClass}`}
             >
               Admin
             </Link>
           )}
           <span aria-hidden="true" className={`hidden h-5 w-px lg:block ${dividerClass}`} />
+          <LangToggle light={isLight} />
           <Link
             href={user ? "/portal" : "/login"}
-            className={`hidden h-9 items-center justify-center rounded-none border px-5 font-eurostile text-xs font-bold uppercase tracking-[0.2em] transition-colors duration-200 sm:flex ${
+            className={`hidden h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-none border px-4 font-eurostile text-xs font-bold uppercase tracking-[0.18em] transition-colors duration-200 sm:flex ${
               isLight
                 ? "border-black bg-black text-white hover:bg-neutral-800"
                 : "border-white bg-white text-black hover:bg-neutral-200"
             }`}
           >
-            {user ? "PORTAL" : "BẮT ĐẦU"}
+            {user ? t("CỔNG STUDIO", "PORTAL") : t("BẮT ĐẦU", "GET STARTED")}
           </Link>
           <button
             type="button"
-            aria-label="Toggle navigation menu"
+            aria-label={t("Mở trình đơn điều hướng", "Toggle navigation menu")}
             onClick={() => setMobileOpen((v) => !v)}
-            className={`inline-flex h-9 w-9 items-center justify-center border lg:hidden ${
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center border lg:hidden ${
               isLight ? "border-black/25 text-black" : "border-white/25 text-white"
             }`}
           >
@@ -122,7 +123,7 @@ export function Navbar() {
       {mobileOpen && (
         <div className="fixed inset-x-0 top-16 z-40 border-b border-white/20 bg-black px-6 py-6 text-white lg:hidden">
           <div className="flex flex-col gap-3">
-            {NAV_LINKS.map((item) => (
+            {navLinks.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -132,18 +133,18 @@ export function Navbar() {
               </Link>
             ))}
             <div className="grid grid-cols-2 gap-2 pt-2 text-xs text-white/65">
-              <Link href="/community" className="hover:text-white">Community</Link>
-              <Link href="/developers" className="hover:text-white">Developers</Link>
-              <Link href="/roadmap" className="hover:text-white">Roadmap</Link>
-              <Link href="/updates" className="hover:text-white">Changelog</Link>
-              <Link href="/about" className="hover:text-white">About</Link>
-              <Link href="/brand" className="hover:text-white">Brand</Link>
+              <Link href="/community" className="hover:text-white">{t("Cộng đồng", "Community")}</Link>
+              <Link href="/developers" className="hover:text-white">{t("Nhà phát triển", "Developers")}</Link>
+              <Link href="/roadmap" className="hover:text-white">{t("Lộ trình", "Roadmap")}</Link>
+              <Link href="/updates" className="hover:text-white">{t("Cập nhật", "Changelog")}</Link>
+              <Link href="/about" className="hover:text-white">{t("Giới thiệu", "About")}</Link>
+              <Link href="/brand" className="hover:text-white">{t("Thương hiệu", "Brand")}</Link>
             </div>
             <Link
               href={user ? "/portal" : "/login"}
               className="mt-3 flex h-10 items-center justify-center border border-white bg-white font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black"
             >
-              {user ? "PORTAL" : "BẮT ĐẦU"}
+              {user ? t("CỔNG STUDIO", "PORTAL") : t("BẮT ĐẦU", "GET STARTED")}
             </Link>
           </div>
         </div>

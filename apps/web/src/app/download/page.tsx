@@ -6,8 +6,10 @@ import type { ReleaseItem } from "@erlangshen/contracts";
 import { Download, ShieldCheck, Terminal } from "lucide-react";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 export default function DownloadPage() {
+  const { lang, t } = useLang();
   const [releases, setReleases] = useState<ReleaseItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,15 +26,21 @@ export default function DownloadPage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="DOWNLOAD // TAURI v2 DESKTOP"
+        eyebrow={t("TẢI XUỐNG // TAURI v2 DESKTOP", "DOWNLOAD // TAURI v2 DESKTOP")}
         title="Erlang Shen Desktop"
-        description="Ứng dụng bản địa Tauri v2 (Rust + React), tích hợp Local Engine FFmpeg, nhập YouTube URL, tách cảnh và xuất MP4 trực tiếp trên máy trạm của bạn."
+        description={t(
+          "Ứng dụng bản địa Tauri v2 (Rust + React), tích hợp Local Engine FFmpeg, nhập YouTube URL, tách cảnh và xuất MP4 trực tiếp trên máy trạm của bạn.",
+          "Native Tauri v2 desktop studio (Rust + React) with built-in FFmpeg local engine, YouTube URL ingest, scene breakdown, and local MP4 export.",
+        )}
         meta={latest ? `${latest.version} · ${latest.channel.toUpperCase()}` : "v0.1.0 · STABLE"}
       />
 
       {error && (
         <div className="mt-8 border border-white/25 bg-white/[0.03] p-4 font-mono-tech text-xs text-white/75">
-          Không thể tải release feed từ API Gateway ({error}). Vui lòng kiểm tra backend tại cổng 8080 hoặc xem hướng dẫn build từ source bên dưới.
+          {t(
+            `Không thể tải release feed từ API Gateway (${error}). Vui lòng kiểm tra backend tại cổng 8080 hoặc xem hướng dẫn build từ source bên dưới.`,
+            `Could not fetch release feed from API Gateway (${error}). Check backend port 8080 or build from source below.`,
+          )}
         </div>
       )}
 
@@ -42,10 +50,22 @@ export default function DownloadPage() {
           const art = latest?.artifacts.find((a) => a.platform === os);
           const meta =
             os === "windows"
-              ? { title: "Windows", req: "Windows 10 / 11 (64-bit). Khuyến nghị ≥ 8 GB RAM.", badge: "NSIS .EXE" }
+              ? {
+                  title: "Windows",
+                  req: t("Windows 10 / 11 (64-bit). Khuyến nghị ≥ 8 GB RAM.", "Windows 10 / 11 (64-bit). 8 GB RAM recommended."),
+                  badge: "NSIS .EXE",
+                }
               : os === "macos"
-                ? { title: "macOS", req: "macOS 12 Monterey trở lên (Apple Silicon ARM64).", badge: "DMG" }
-                : { title: "Linux", req: "Ubuntu 22.04+ (.deb / AppImage). Dự kiến lộ trình RM-04.", badge: "COMING SOON" };
+                ? {
+                    title: "macOS",
+                    req: t("macOS 12 Monterey trở lên (Apple Silicon ARM64).", "macOS 12 Monterey or later (Apple Silicon ARM64)."),
+                    badge: "DMG",
+                  }
+                : {
+                    title: "Linux",
+                    req: t("Ubuntu 22.04+ (.deb / AppImage). Dự kiến lộ trình RM-04.", "Ubuntu 22.04+ (.deb / AppImage). Planned in RM-04."),
+                    badge: "COMING SOON",
+                  };
 
           return (
             <div key={os} className="flex flex-col justify-between border border-white/20 bg-[#050505] p-6">
@@ -60,7 +80,7 @@ export default function DownloadPage() {
 
                 {art && (
                   <div className="mt-4 space-y-2 border-t border-white/10 pt-3 font-mono-tech text-[10.5px]">
-                    <div className="text-white/75 truncate">{art.filename}</div>
+                    <div className="truncate text-white/75">{art.filename}</div>
                     <div className="flex items-center gap-1.5 text-[#10b981]">
                       <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">SHA256: {art.sha256}</span>
@@ -78,7 +98,7 @@ export default function DownloadPage() {
                   className="mt-6 inline-flex h-10 items-center justify-center gap-2 border border-white bg-white font-eurostile text-xs font-bold uppercase tracking-[0.18em] text-black transition hover:bg-neutral-200"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải về
+                  {t("Tải về", "Download")}
                 </a>
               ) : (
                 <button
@@ -86,7 +106,7 @@ export default function DownloadPage() {
                   disabled
                   className="mt-6 inline-flex h-10 items-center justify-center border border-white/15 font-mono-tech text-[11px] uppercase tracking-[0.15em] text-white/35"
                 >
-                  {os === "linux" && !hasLinux ? "Đang phát triển (RM-04)" : "Chưa có artifact"}
+                  {os === "linux" && !hasLinux ? t("Đang phát triển (RM-04)", "In progress (RM-04)") : t("Chưa có artifact", "No artifact")}
                 </button>
               )}
             </div>
@@ -102,7 +122,7 @@ export default function DownloadPage() {
               {latest.title}
             </h2>
             <span className="font-mono-tech text-xs text-white/50">
-              {new Date(latest.released_at).toLocaleDateString("vi-VN")}
+              {new Date(latest.released_at).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")}
             </span>
           </div>
           <pre className="mt-4 whitespace-pre-wrap font-mono-tech text-xs leading-relaxed text-white/75">
@@ -115,7 +135,7 @@ export default function DownloadPage() {
       <section className="mt-10 border border-white/20 bg-[#050505] p-7">
         <div className="flex items-center gap-2 font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#10b981]">
           <Terminal className="h-3.5 w-3.5" />
-          <span>BUILD FROM SOURCE // CLI &amp; LOCAL ENGINE</span>
+          <span>{t("BUILD TỪ MÃ NGUỒN // CLI & LOCAL ENGINE", "BUILD FROM SOURCE // CLI & LOCAL ENGINE")}</span>
         </div>
         <pre className="mt-4 overflow-x-auto border border-white/15 bg-black p-4 font-mono-tech text-xs leading-relaxed text-white/80">{`# 1. Start local media engine (FFmpeg + yt-dlp + .esproj)
 cd apps/local-engine
@@ -126,10 +146,10 @@ npm run dev:desktop
 npm run tauri:build --workspace=@erlangshen/desktop`}</pre>
         <div className="mt-4 flex flex-wrap gap-4 text-xs">
           <Link href="/developers" className="text-white underline underline-offset-4 hover:text-white/80">
-            Xem tài liệu Developer Platform →
+            {t("Xem tài liệu Nhà phát triển →", "Read Developer Platform docs →")}
           </Link>
           <Link href="/updates" className="text-white/65 underline underline-offset-4 hover:text-white">
-            Lịch sử cập nhật
+            {t("Lịch sử cập nhật", "Changelog")}
           </Link>
         </div>
       </section>

@@ -1,15 +1,22 @@
+"use client";
+
 import { PLAN_CATALOG, PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 export default function TermsPage() {
+  const { t } = useLang();
   const tiers = ["plus", "pro", "ultra"] as const;
 
   return (
     <div className="mx-auto max-w-4xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="POLICIES // TERMS OF SERVICE"
-        title="Điều khoản sử dụng"
-        description="Hiệu lực từ tháng 12/2026 — toàn bộ giá, quota và giới hạn máy trạm được đồng bộ trực tiếp từ @erlangshen/contracts."
+        eyebrow={t("CHÍNH SÁCH // ĐIỀU KHOẢN DỊCH VỤ", "POLICIES // TERMS OF SERVICE")}
+        title={t("Điều khoản sử dụng", "Terms of Service")}
+        description={t(
+          "Hiệu lực từ tháng 12/2026 — toàn bộ giá, quota và giới hạn máy trạm được đồng bộ trực tiếp từ @erlangshen/contracts.",
+          "Effective December 2026 — all pricing, quotas, and workstation limits are synced directly from @erlangshen/contracts.",
+        )}
         meta="VERSION 1.0"
       />
 

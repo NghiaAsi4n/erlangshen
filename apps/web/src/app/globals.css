@@ -7,6 +7,10 @@
   --border: rgba(255, 255, 255, 0.16);
   --text: #ffffff;
   --text-muted: rgba(255, 255, 255, 0.65);
+  --font-grotesk: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-eurostile: "Exo 2", "Space Grotesk", sans-serif;
+  --font-extended: "Michroma", "Exo 2", sans-serif;
+  --font-geist-mono: "Geist Mono", ui-monospace, monospace;
 }
 
 html {
@@ -45,4 +49,53 @@ body {
     rgba(0, 0, 0, 0.32) 2px,
     rgba(0, 0, 0, 0.32) 4px
   );
+}
+
+/* Heavy per-image stippled 35mm analog film grain overlay */
+.cinema-still-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.55'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.55'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.55'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  mix-blend-mode: overlay;
+  opacity: 0.72;
+}
+
+.cinema-still-dither {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 0.75px, transparent 0.75px);
+  background-size: 3px 3px;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+/* Tactile 35mm film grain overlay for dark & warm-paper sections */
+.film-grain-light {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.16'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+}
+
+.film-grain-dark {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.12'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+}
+
+/* Subtle architectural graph-paper grid for editorial paper bands */
+.paper-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Halftone dot-matrix band transitions between void black and warm paper */
+.halftone-to-paper {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.85) 1.25px, transparent 1.25px);
+  background-size: 6px 6px;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+}
+
+.halftone-to-dark {
+  background-image: radial-gradient(rgba(242, 242, 238, 0.72) 1.25px, transparent 1.25px);
+  background-size: 6px 6px;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
 }

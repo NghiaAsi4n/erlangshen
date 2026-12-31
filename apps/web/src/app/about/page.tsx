@@ -1,58 +1,87 @@
+"use client";
+
 import Link from "next/link";
 import { EditorialHeader } from "@/components/EditorialHeader";
-
-const MILESTONES = [
-  {
-    phase: "PHASE 01",
-    date: "2025 Q4",
-    title: "Local Media Engine & FFmpeg Pipeline",
-    desc: "FastAPI loopback engine (:18920) performing ffprobe stream analysis, scdet scene boundary detection, thumbnail extraction, and local MP4 concat rendering.",
-  },
-  {
-    phase: "PHASE 02",
-    date: "2026 Q1",
-    title: "Microservices Control Plane",
-    desc: "Distributed Hono microservices (API Gateway, Auth with PIN OTP & desktop_flow pairing, License HWID enforcement, Catalog & AI Gateway).",
-  },
-  {
-    phase: "PHASE 03",
-    date: "2026 Q2–Q3",
-    title: "Tauri v2 AI Director Studio",
-    desc: "Claude-style desktop workspace with split-view Scenes/Script/Voice/Timeline Studio Panel, local .esproj persistence, and native file dialogs.",
-  },
-  {
-    phase: "PHASE 04",
-    date: "2026 Q4 — NOW",
-    title: "v0.1.0 Integrated Release",
-    desc: "YouTube metadata ingest (yt-dlp), Gemini/OpenAI scripting, Vbee & Edge-TTS narration, VietQR checkout orders, and SSE export progress streaming.",
-  },
-];
+import { useLang } from "@/lib/i18n";
 
 export default function AboutPage() {
+  const { t } = useLang();
+
+  const milestones = [
+    {
+      phase: "PHASE 01",
+      date: "2025 Q4",
+      title: t("Local Media Engine & FFmpeg Pipeline", "Local Media Engine & FFmpeg Pipeline"),
+      desc: t(
+        "Engine FastAPI loopback (:18920) đọc luồng ffprobe, phát hiện cắt cảnh scdet, trích xuất thumbnail và xuất MP4 cục bộ.",
+        "FastAPI loopback engine (:18920) performing ffprobe stream analysis, scdet scene boundary detection, thumbnail extraction, and local MP4 concat rendering.",
+      ),
+    },
+    {
+      phase: "PHASE 02",
+      date: "2026 Q1",
+      title: t("Control Plane Microservices", "Microservices Control Plane"),
+      desc: t(
+        "Hệ thống microservice Hono phân tán (API Gateway, Auth PIN OTP & desktop_flow, License HWID, Catalog và AI Gateway).",
+        "Distributed Hono microservices (API Gateway, Auth with PIN OTP & desktop_flow pairing, License HWID enforcement, Catalog & AI Gateway).",
+      ),
+    },
+    {
+      phase: "PHASE 03",
+      date: "2026 Q2–Q3",
+      title: t("Tauri v2 AI Director Studio", "Tauri v2 AI Director Studio"),
+      desc: t(
+        "Không gian dựng phim desktop theo phong cách chat-first với Studio Panel tách cảnh/kịch bản/giọng đọc/timeline và lưu .esproj cục bộ.",
+        "Chat-first desktop workspace with split-view Scenes/Script/Voice/Timeline Studio Panel, local .esproj persistence, and native file dialogs.",
+      ),
+    },
+    {
+      phase: "PHASE 04",
+      date: "2026 Q4 — NOW",
+      title: t("Phát hành tích hợp v0.1.0", "v0.1.0 Integrated Release"),
+      desc: t(
+        "Nhập YouTube URL (yt-dlp), sinh kịch bản Gemini/OpenAI, giọng đọc Vbee & Edge-TTS, thanh toán VietQR và stream tiến độ export SSE.",
+        "YouTube metadata ingest (yt-dlp), Gemini/OpenAI scripting, Vbee & Edge-TTS narration, VietQR checkout orders, and SSE export progress streaming.",
+      ),
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-[#f2f2ee] pb-24 pt-28 text-black selection:bg-black selection:text-white">
       <div className="mx-auto max-w-6xl px-6">
         <EditorialHeader
           light
-          eyebrow="ABOUT // LOCAL-FIRST MANIFESTO"
-          title="Kiến trúc dựng phim ưu tiên máy trạm"
-          description="Mọi thước phim đều đã chứa đựng câu chuyện của nó. Erlang Shen tách cảnh, viết kịch bản và lồng tiếng mà không buộc bạn tải hàng chục gigabyte video gốc lên đám mây."
+          eyebrow={t("GIỚI THIỆU // TRIẾT LÝ LOCAL-FIRST", "ABOUT // LOCAL-FIRST MANIFESTO")}
+          title={t("Kiến trúc dựng phim ưu tiên máy trạm", "Workstation-First Film Architecture")}
+          description={t(
+            "Mọi thước phim đều đã chứa đựng câu chuyện của nó. Erlang Shen tách cảnh, viết kịch bản và lồng tiếng mà không buộc bạn tải hàng chục gigabyte video gốc lên đám mây.",
+            "Every film already holds its story. Erlang Shen detects scenes, scripts narration, and mixes audio without uploading gigabytes of raw footage to the cloud.",
+          )}
           meta="RELEASE v0.1.0"
         />
 
         <div className="mt-14 grid gap-6 md:grid-cols-3">
           {[
             {
-              title: "Không upload video gốc",
-              body: "Tệp nguồn MP4/MOV/MKV ở lại trên NVMe của bạn. Chỉ có metadata cảnh và văn bản kịch bản mới gửi qua AI Gateway khi bạn yêu cầu.",
+              title: t("Không upload video gốc", "Zero Raw Footage Uploads"),
+              body: t(
+                "Tệp nguồn MP4/MOV/MKV ở lại trên NVMe của bạn. Chỉ có metadata cảnh và văn bản kịch bản mới gửi qua AI Gateway khi bạn yêu cầu.",
+                "Your MP4/MOV/MKV files stay on local NVMe storage. Only scene metadata and script text travel through AI Gateway when requested.",
+              ),
             },
             {
-              title: "Định dạng dự án mở (.esproj)",
-              body: "Mỗi dự án là một file JSON chuẩn hóa có mã băm SHA-256 checksum — dễ sao lưu, kiểm tra version bằng Git và chia sẻ giữa các máy trạm.",
+              title: t("Định dạng dự án mở (.esproj)", "Open Project Format (.esproj)"),
+              body: t(
+                "Mỗi dự án là một file JSON chuẩn hóa có mã băm SHA-256 checksum — dễ sao lưu, kiểm tra version bằng Git và chia sẻ giữa các máy trạm.",
+                "Every project is a deterministic JSON manifest with a SHA-256 checksum — easy to back up, diff in Git, and move between workstations.",
+              ),
             },
             {
-              title: "Một phiên bản, minh bạch số liệu",
-              body: "Toàn bộ web, API gateway, desktop shell và local engine đồng nhất theo phiên bản v0.1.0 với test tự động Vitest và Pytest.",
+              title: t("Một phiên bản, minh bạch số liệu", "One Version, Honest Telemetry"),
+              body: t(
+                "Toàn bộ web, API gateway, desktop shell và local engine đồng nhất theo phiên bản v0.1.0 với test tự động Vitest và Pytest.",
+                "Web, API gateway, desktop shell, and local engine stay aligned on v0.1.0 with automated Vitest and Pytest suites.",
+              ),
             },
           ].map((item) => (
             <div key={item.title} className="border border-black/20 bg-white/60 p-7">
@@ -62,53 +91,12 @@ export default function AboutPage() {
           ))}
         </div>
 
-        {/* Comparison vs Cloud Editors */}
-        <section className="mt-16">
-          <h2 className="mb-5 font-eurostile-extended text-xl font-bold uppercase tracking-[0.06em]">
-            Local-First vs Cloud Editor truyền thống
-          </h2>
-          <div className="overflow-x-auto border border-black/25">
-            <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-black/25 bg-black text-white font-eurostile uppercase tracking-[0.14em]">
-                  <th className="p-4">Tiêu chí</th>
-                  <th className="p-4">Erlang Shen (Local-First)</th>
-                  <th className="p-4">Trình dựng Cloud</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black/15 bg-white/50">
-                <tr>
-                  <td className="p-4 font-semibold">Truyền dữ liệu footage 4K</td>
-                  <td className="p-4 font-mono-tech">0 MB upload (đọc trực tiếp từ ổ cứng)</td>
-                  <td className="p-4 text-black/60">Phụ thuộc băng thông upload</td>
-                </tr>
-                <tr>
-                  <td className="p-4 font-semibold">Quyền riêng tư nội dung</td>
-                  <td className="p-4 font-mono-tech">Video nguồn luôn ở trên máy người dùng</td>
-                  <td className="p-4 text-black/60">Lưu tạm hoặc dài hạn trên máy chủ bên thứ ba</td>
-                </tr>
-                <tr>
-                  <td className="p-4 font-semibold">Tăng tốc phần cứng</td>
-                  <td className="p-4 font-mono-tech">Tự dò NVENC / VideoToolbox / QSV / VA-API</td>
-                  <td className="p-4 text-black/60">Xếp hàng render chia sẻ GPU</td>
-                </tr>
-                <tr>
-                  <td className="p-4 font-semibold">Kiểm thử &amp; tự host</td>
-                  <td className="p-4 font-mono-tech">Chạy full stack qua Docker Compose / CLI</td>
-                  <td className="p-4 text-black/60">Khóa chặt vào hạ tầng nhà cung cấp</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Timeline */}
         <section className="mt-16">
           <h2 className="mb-6 font-eurostile-extended text-xl font-bold uppercase tracking-[0.06em]">
-            Lộ trình kiến trúc
+            {t("Lộ trình kiến trúc", "Architecture Milestones")}
           </h2>
           <div className="grid gap-5 md:grid-cols-2">
-            {MILESTONES.map((m) => (
+            {milestones.map((m) => (
               <div key={m.phase} className="border border-black/20 bg-white/60 p-6">
                 <div className="flex items-center justify-between font-mono-tech text-[11px] text-black/55">
                   <span>{m.phase}</span>
@@ -126,13 +114,13 @@ export default function AboutPage() {
             href="/download"
             className="border border-black bg-black px-6 py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-white"
           >
-            Tải Desktop Studio
+            {t("Tải Desktop Studio", "Download Desktop Studio")}
           </Link>
           <Link
             href="/developers"
             className="border border-black px-6 py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-black hover:text-white"
           >
-            Kiến trúc kỹ thuật
+            {t("Kiến trúc kỹ thuật", "Developer Architecture")}
           </Link>
         </div>
       </div>

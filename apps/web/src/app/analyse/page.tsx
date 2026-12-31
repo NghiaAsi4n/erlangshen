@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 const STAGES = [
   {
@@ -67,15 +68,19 @@ const STAGES = [
 ];
 
 export default function AnalysePage() {
+  const { t } = useLang();
   const [activeIdx, setActiveIdx] = useState(0);
   const current = STAGES[activeIdx];
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="ENGINE // 5-STAGE LOCAL PIPELINE"
-        title="Phân tích & Xử lý Video"
-        description="Khám phá luồng xử lý thật sự của Erlang Shen Local Engine (:18920) kết hợp AI Gateway (:8084) — từ ingest cục bộ đến stream tiến độ render SSE."
+        eyebrow={t("ENGINE // QUY TRÌNH CỤC BỘ 5 BƯỚC", "ENGINE // 5-STAGE LOCAL PIPELINE")}
+        title={t("Phân tích & Xử lý Video", "Video Analysis Engine")}
+        description={t(
+          "Khám phá luồng xử lý thật sự của Erlang Shen Local Engine (:18920) kết hợp AI Gateway (:8084) — từ ingest cục bộ đến stream tiến độ render SSE.",
+          "Explore the real pipeline powering Erlang Shen Local Engine (:18920) and AI Gateway (:8084) — from local ingestion to SSE render progress.",
+        )}
         meta="ENGINE v0.1.0"
       />
 

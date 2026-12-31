@@ -4,10 +4,12 @@ import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, saveAuthSession } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
+  const { t } = useLang();
   const nextPath = params.get("next") || "/portal";
 
   const [email, setEmail] = useState("demo@erlangshen.app");
@@ -41,7 +43,9 @@ function LoginForm() {
         <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">
           ERLANG SHEN // PORTAL
         </p>
-        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Đăng nhập</h1>
+        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">
+          {t("Đăng nhập", "Sign In")}
+        </h1>
         <p className="mt-2 font-mono-tech text-[11px] text-white/50">
           Demo: <span className="text-white/80">demo@erlangshen.app / Demo@123456</span>
         </p>
@@ -62,14 +66,14 @@ function LoginForm() {
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label className="font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
-                Mật khẩu
+                {t("Mật khẩu", "Password")}
               </label>
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 className="font-mono-tech text-[10px] uppercase text-white/45 hover:text-white"
               >
-                {showPw ? "Ẩn" : "Hiện"}
+                {showPw ? t("Ẩn", "Hide") : t("Hiện", "Show")}
               </button>
             </div>
             <input
@@ -86,16 +90,16 @@ function LoginForm() {
             disabled={loading}
             className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200 disabled:opacity-40"
           >
-            {loading ? "Đang xác thực..." : "Đăng nhập"}
+            {loading ? t("Đang xác thực...", "Signing in...") : t("Đăng nhập", "Sign In")}
           </button>
         </form>
 
         <div className="mt-6 flex items-center justify-between border-t border-white/15 pt-4 text-xs text-white/55">
           <Link href="/forgot-password" className="hover:text-white">
-            Quên mật khẩu?
+            {t("Quên mật khẩu?", "Forgot password?")}
           </Link>
           <Link href="/register" className="text-white underline underline-offset-4">
-            Tạo tài khoản →
+            {t("Tạo tài khoản →", "Create account →")}
           </Link>
         </div>
       </div>

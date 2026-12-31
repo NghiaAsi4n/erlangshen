@@ -12,35 +12,80 @@ import {
 import { Check, Copy, Minus, QrCode, X } from "lucide-react";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getAccessToken } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 const TIERS: PaidPlanTier[] = ["plus", "pro", "ultra"];
 
 const MATRIX_ROWS: Array<{
-  label: string;
-  render: (tier: PaidPlanTier) => string | boolean;
+  labelVi: string;
+  labelEn: string;
+  render: (tier: PaidPlanTier, lang: "vi" | "en") => string | boolean;
 }> = [
-  { label: "Phân tích video & tách cảnh tự động (FFmpeg / scdet)", render: (t) => PLAN_ENTITLEMENTS[t].analyseScenes },
-  { label: "Sinh kịch bản AI theo tone, ngôn ngữ & thời lượng", render: (t) => PLAN_ENTITLEMENTS[t].scriptGeneration },
-  { label: "Nhập nguồn trực tiếp từ YouTube URL (yt-dlp)", render: (t) => PLAN_ENTITLEMENTS[t].youtubeIngest },
-  { label: "Giọng đọc Edge-TTS cơ bản (Việt / Anh)", render: (t) => PLAN_ENTITLEMENTS[t].edgeTtsVoiceover },
-  { label: "Giọng đọc Vbee Neural cao cấp đồng bộ cảnh", render: (t) => PLAN_ENTITLEMENTS[t].vbeeVoiceover },
-  { label: "Chỉnh sửa & sắp xếp lại timeline đa cảnh", render: (t) => PLAN_ENTITLEMENTS[t].timelineEdit },
-  { label: "Tăng tốc GPU (NVENC / VideoToolbox / VA-API)", render: (t) => PLAN_ENTITLEMENTS[t].hardwareAcceleration },
   {
-    label: "Độ phân giải xuất MP4 cục bộ tối đa",
+    labelVi: "Phân tích video & tách cảnh tự động (FFmpeg / scdet)",
+    labelEn: "Automated video analysis & scene breakdown (FFmpeg / scdet)",
+    render: (t) => PLAN_ENTITLEMENTS[t].analyseScenes,
+  },
+  {
+    labelVi: "Sinh kịch bản AI theo tone, ngôn ngữ & thời lượng",
+    labelEn: "AI script generation with tone, language & target length",
+    render: (t) => PLAN_ENTITLEMENTS[t].scriptGeneration,
+  },
+  {
+    labelVi: "Nhập nguồn trực tiếp từ YouTube URL (yt-dlp)",
+    labelEn: "Direct YouTube URL metadata & chapter ingest (yt-dlp)",
+    render: (t) => PLAN_ENTITLEMENTS[t].youtubeIngest,
+  },
+  {
+    labelVi: "Giọng đọc Edge-TTS cơ bản (Việt / Anh)",
+    labelEn: "Edge-TTS narration (Vietnamese / English)",
+    render: (t) => PLAN_ENTITLEMENTS[t].edgeTtsVoiceover,
+  },
+  {
+    labelVi: "Giọng đọc Vbee Neural cao cấp đồng bộ cảnh",
+    labelEn: "Vbee Neural voiceover aligned to every scene",
+    render: (t) => PLAN_ENTITLEMENTS[t].vbeeVoiceover,
+  },
+  {
+    labelVi: "Chỉnh sửa & sắp xếp lại timeline đa cảnh",
+    labelEn: "Multi-scene timeline editing & clip reordering",
+    render: (t) => PLAN_ENTITLEMENTS[t].timelineEdit,
+  },
+  {
+    labelVi: "Tăng tốc GPU (NVENC / VideoToolbox / VA-API)",
+    labelEn: "Hardware GPU encoding (NVENC / VideoToolbox / VA-API)",
+    render: (t) => PLAN_ENTITLEMENTS[t].hardwareAcceleration,
+  },
+  {
+    labelVi: "Độ phân giải xuất MP4 cục bộ tối đa",
+    labelEn: "Maximum local MP4 export resolution",
     render: (t) => (PLAN_ENTITLEMENTS[t].mp4Export ? PLAN_ENTITLEMENTS[t].maxExportResolution.toUpperCase() : false),
   },
-  { label: "Số máy trạm Desktop (HWID) đồng thời", render: (t) => `${PLAN_ENTITLEMENTS[t].maxWorkstations} máy` },
   {
-    label: "AI Credits / tháng",
-    render: (t) => PLAN_ENTITLEMENTS[t].monthlyQuotaCredits.toLocaleString("vi-VN"),
+    labelVi: "Số máy trạm Desktop (HWID) đồng thời",
+    labelEn: "Authorized Desktop Workstations (HWID)",
+    render: (t, lang) => `${PLAN_ENTITLEMENTS[t].maxWorkstations} ${lang === "vi" ? "máy" : "seats"}`,
   },
-  { label: "Số dự án .esproj lưu trữ", render: (t) => `${PLAN_ENTITLEMENTS[t].maxProjects} dự án` },
-  { label: "Hỗ trợ ưu tiên & onboarding studio", render: (t) => PLAN_ENTITLEMENTS[t].prioritySupport },
+  {
+    labelVi: "AI Credits / tháng",
+    labelEn: "Monthly AI Credits",
+    render: (t, lang) => PLAN_ENTITLEMENTS[t].monthlyQuotaCredits.toLocaleString(lang === "vi" ? "vi-VN" : "en-US"),
+  },
+  {
+    labelVi: "Số dự án .esproj lưu trữ",
+    labelEn: "Saved .esproj Projects",
+    render: (t, lang) => `${PLAN_ENTITLEMENTS[t].maxProjects} ${lang === "vi" ? "dự án" : "projects"}`,
+  },
+  {
+    labelVi: "Hỗ trợ ưu tiên & onboarding studio",
+    labelEn: "Priority studio support & onboarding",
+    render: (t) => PLAN_ENTITLEMENTS[t].prioritySupport,
+  },
 ];
 
 export default function PricingPage() {
   const router = useRouter();
+  const { lang, t } = useLang();
   const [cycle, setCycle] = useState<BillingCycle>("annual");
   const [busy, setBusy] = useState<PaidPlanTier | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -106,9 +151,12 @@ export default function PricingPage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="PRICING // VIETQR CHECKOUT"
-        title="Bảng giá minh bạch"
-        description="Chạy local-first trên máy trạm của bạn. Giá niêm yết rõ ràng — không phí ẩn, không tự động tăng giá ngoài thông báo."
+        eyebrow={t("BẢNG GIÁ // THANH TOÁN VIETQR", "PRICING // VIETQR CHECKOUT")}
+        title={t("Bảng giá minh bạch", "Transparent Pricing")}
+        description={t(
+          "Chạy local-first trên máy trạm của bạn. Giá niêm yết rõ ràng — không phí ẩn, không tự động tăng giá ngoài thông báo.",
+          "Runs local-first on your workstation. Clear rates with no hidden fees or surprise renewal hikes.",
+        )}
         meta="VND · MONTHLY / ANNUAL (-20%)"
       />
 
@@ -121,7 +169,7 @@ export default function PricingPage() {
               cycle === "monthly" ? "bg-white text-black" : "text-white/70 hover:text-white"
             }`}
           >
-            Hàng tháng
+            {t("Hàng tháng", "Monthly")}
           </button>
           <button
             type="button"
@@ -130,11 +178,11 @@ export default function PricingPage() {
               cycle === "annual" ? "bg-white text-black" : "text-white/70 hover:text-white"
             }`}
           >
-            Hàng năm (-20%)
+            {t("Hàng năm (-20%)", "Annual (-20%)")}
           </button>
         </div>
         <span className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-white/50">
-          Thanh toán VietQR · Kích hoạt tự động
+          {t("Thanh toán VietQR · Kích hoạt tự động", "VietQR Transfer · Instant Activation")}
         </span>
       </div>
 
@@ -179,29 +227,32 @@ export default function PricingPage() {
                   <span className="whitespace-nowrap text-3xl font-bold text-white">
                     {cycle === "annual" ? p.annualPriceLabel : p.monthlyPriceLabel}
                   </span>
-                  <span className="whitespace-nowrap text-xs text-white/55">/ tháng</span>
+                  <span className="whitespace-nowrap text-xs text-white/55">{t("/ tháng", "/ month")}</span>
                 </div>
                 <p className="mt-1 font-mono-tech text-xs text-white/40 line-through">
-                  Giá gốc {cycle === "annual" ? p.annualRegularPriceLabel + " / năm" : p.regularPriceLabel + " / tháng"}
+                  {t("Giá gốc", "Regular")}{" "}
+                  {cycle === "annual"
+                    ? `${p.annualRegularPriceLabel} ${t("/ năm", "/ year")}`
+                    : `${p.regularPriceLabel} ${t("/ tháng", "/ month")}`}
                 </p>
                 <p className="mt-1 font-mono-tech text-[11px] text-white/65">
                   {cycle === "annual"
-                    ? `Thanh toán ${p.annualTotalPriceLabel} / năm`
-                    : `Gia hạn ${p.monthlyPriceLabel} / tháng`}
+                    ? t(`Thanh toán ${p.annualTotalPriceLabel} / năm`, `Billed ${p.annualTotalPriceLabel} / year`)
+                    : t(`Gia hạn ${p.monthlyPriceLabel} / tháng`, `Renews at ${p.monthlyPriceLabel} / month`)}
                 </p>
 
                 <ul className="mt-6 space-y-2.5 text-sm text-white/80">
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-[#10b981]" />
-                    Tối đa {ent.maxWorkstations} Desktop Workstation (HWID)
+                    {t(`Tối đa ${ent.maxWorkstations} Desktop Workstation (HWID)`, `Up to ${ent.maxWorkstations} Desktop Workstations (HWID)`)}
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-[#10b981]" />
-                    {ent.monthlyQuotaCredits.toLocaleString("vi-VN")} AI Credits / tháng
+                    {ent.monthlyQuotaCredits.toLocaleString(lang === "vi" ? "vi-VN" : "en-US")} {t("AI Credits / tháng", "AI Credits / month")}
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-[#10b981]" />
-                    Export MP4 tối đa {ent.maxExportResolution.toUpperCase()}
+                    {t(`Xuất MP4 tối đa ${ent.maxExportResolution.toUpperCase()}`, `Export MP4 up to ${ent.maxExportResolution.toUpperCase()}`)}
                   </li>
                   <li className="flex items-center gap-2">
                     {ent.vbeeVoiceover ? (
@@ -210,7 +261,7 @@ export default function PricingPage() {
                       <Minus className="h-4 w-4 text-white/30" />
                     )}
                     <span className={ent.vbeeVoiceover ? "" : "text-white/40"}>
-                      Vbee Neural Voiceover {ent.vbeeVoiceover ? "" : "(chỉ Pro / Ultra)"}
+                      Vbee Neural Voiceover {ent.vbeeVoiceover ? "" : t("(chỉ Pro / Ultra)", "(Pro / Ultra only)")}
                     </span>
                   </li>
                 </ul>
@@ -227,7 +278,9 @@ export default function PricingPage() {
                 }`}
               >
                 <QrCode className="h-3.5 w-3.5" />
-                {busy === tier ? "Đang tạo mã QR..." : `Thanh toán ${tier.toUpperCase()}`}
+                {busy === tier
+                  ? t("Đang tạo mã QR...", "Creating QR order...")
+                  : t(`Thanh toán ${tier.toUpperCase()}`, `Purchase ${tier.toUpperCase()}`)}
               </button>
             </div>
           );
@@ -238,16 +291,18 @@ export default function PricingPage() {
       <section className="mt-16">
         <div className="mb-5 flex items-center justify-between">
           <h2 className="font-eurostile-extended text-xl font-bold uppercase tracking-[0.08em] text-white">
-            So sánh quyền lợi chi tiết
+            {t("So sánh quyền lợi chi tiết", "Feature Comparison")}
           </h2>
-          <span className="font-mono-tech text-[11px] uppercase text-white/45">ENFORCED BY LICENSE SERVICE</span>
+          <span className="font-mono-tech text-[11px] uppercase text-white/45">
+            {t("KIỂM SOÁT BỞI LICENSE SERVICE", "ENFORCED BY LICENSE SERVICE")}
+          </span>
         </div>
 
         <div className="overflow-x-auto border border-white/20">
           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-white/20 bg-white/[0.03] font-eurostile uppercase tracking-[0.16em] text-white">
-                <th className="p-4 font-semibold">Tính năng</th>
+                <th className="p-4 font-semibold">{t("Tính năng", "Feature")}</th>
                 <th className="p-4 text-center font-semibold">Plus</th>
                 <th className="p-4 text-center font-semibold">Pro</th>
                 <th className="p-4 text-center font-semibold">Ultra</th>
@@ -255,10 +310,10 @@ export default function PricingPage() {
             </thead>
             <tbody className="divide-y divide-white/10">
               {MATRIX_ROWS.map((row) => (
-                <tr key={row.label} className="hover:bg-white/[0.02]">
-                  <td className="p-4 text-white/80">{row.label}</td>
+                <tr key={row.labelEn} className="hover:bg-white/[0.02]">
+                  <td className="p-4 text-white/80">{t(row.labelVi, row.labelEn)}</td>
                   {TIERS.map((tier) => {
-                    const val = row.render(tier);
+                    const val = row.render(tier, lang);
                     return (
                       <td key={tier} className="p-4 text-center font-mono-tech">
                         {val === true ? (

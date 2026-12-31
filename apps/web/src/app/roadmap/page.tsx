@@ -5,6 +5,7 @@ import { ArrowUp } from "lucide-react";
 import type { RoadmapItem } from "@erlangshen/contracts";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 const FALLBACK_ROADMAP: RoadmapItem[] = [
   {
@@ -54,6 +55,7 @@ const FALLBACK_ROADMAP: RoadmapItem[] = [
 ];
 
 export default function RoadmapPage() {
+  const { t } = useLang();
   const [items, setItems] = useState<RoadmapItem[]>(FALLBACK_ROADMAP);
   const [votedIds, setVotedIds] = useState<Set<string>>(new Set());
 
@@ -81,9 +83,12 @@ export default function RoadmapPage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="UPDATES // PUBLIC ROADMAP"
-        title="Lộ trình phát triển"
-        description="Bình chọn các hạng mục ưu tiên cho Erlang Shen Desktop Studio & Local Engine. Dữ liệu đồng bộ trực tiếp từ catalog-service."
+        eyebrow={t("CẬP NHẬT // LỘ TRÌNH CÔNG KHAI", "UPDATES // PUBLIC ROADMAP")}
+        title={t("Lộ trình phát triển", "Public Roadmap")}
+        description={t(
+          "Bình chọn các hạng mục ưu tiên cho Erlang Shen Desktop Studio & Local Engine. Dữ liệu đồng bộ trực tiếp từ catalog-service.",
+          "Vote on upcoming priorities for Erlang Shen Desktop Studio & Local Engine. Synced live with catalog-service.",
+        )}
         meta="2027 CYCLE"
       />
 

@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 export default function ContactPage() {
+  const { t } = useLang();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
@@ -20,13 +22,13 @@ export default function ContactPage() {
     setSending(true);
     try {
       await api.submitContact({ name, email, subject, message, source: "contact" });
-      setStatus("Đã gửi tin nhắn thành công. Chúng tôi sẽ phản hồi sớm nhất.");
+      setStatus(t("Đã gửi tin nhắn thành công. Chúng tôi sẽ phản hồi sớm nhất.", "Message sent. We will reply shortly."));
       setName("");
       setEmail("");
       setSubject("");
       setMessage("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể gửi tin nhắn.");
+      setError(err instanceof Error ? err.message : t("Không thể gửi tin nhắn.", "Could not send message."));
     } finally {
       setSending(false);
     }
@@ -35,9 +37,12 @@ export default function ContactPage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="CONTACT // DIRECT CHANNEL"
-        title="Liên hệ chúng tôi"
-        description="Hợp tác sản xuất, cấp phép phòng dựng Ultra nhiều máy trạm, báo chí hoặc phản hồi kỹ thuật trực tiếp."
+        eyebrow={t("LIÊN HỆ // KÊNH TRỰC TIẾP", "CONTACT // DIRECT CHANNEL")}
+        title={t("Liên hệ chúng tôi", "Contact Us")}
+        description={t(
+          "Hợp tác sản xuất, cấp phép phòng dựng Ultra nhiều máy trạm, báo chí hoặc phản hồi kỹ thuật trực tiếp.",
+          "Production partnerships, Ultra multi-workstation studio licensing, press, or direct engineering inquiries.",
+        )}
         meta="RESPONSE < 24H"
       />
 
@@ -47,18 +52,19 @@ export default function ContactPage() {
             <img
               src="/cinema/hallway.jpg"
               alt="Editorial corridor"
-              className="h-full w-full object-cover grayscale contrast-125"
+              className="h-full w-full object-cover grayscale contrast-[1.35] brightness-90"
             />
-            <div aria-hidden="true" className="cinema-scanlines pointer-events-none absolute inset-0 opacity-45" />
+            <div aria-hidden="true" className="cinema-still-grain pointer-events-none absolute inset-0" />
+            <div aria-hidden="true" className="cinema-scanlines pointer-events-none absolute inset-0 opacity-35" />
           </div>
 
           <div className="grid grid-cols-2 gap-4 font-mono-tech text-[11px]">
             <div className="border border-white/15 bg-[#050505] p-4">
-              <div className="text-white/45 uppercase">Email</div>
+              <div className="uppercase text-white/45">Email</div>
               <div className="mt-1 text-white">support@erlangshen.app</div>
             </div>
             <div className="border border-white/15 bg-[#050505] p-4">
-              <div className="text-white/45 uppercase">Architecture</div>
+              <div className="uppercase text-white/45">{t("Kiến trúc", "Architecture")}</div>
               <div className="mt-1 text-[#10b981]">Local-First v0.1.0</div>
             </div>
           </div>
@@ -68,13 +74,13 @@ export default function ContactPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
-                Họ và tên
+                {t("Họ và tên", "Full Name")}
               </label>
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Nguyễn Minh"
+                placeholder={t("Nguyễn Minh", "Minh Nguyen")}
                 className="w-full border border-white/20 bg-black px-3.5 py-3 text-sm text-white outline-none focus:border-white"
               />
             </div>
@@ -95,27 +101,27 @@ export default function ContactPage() {
 
           <div>
             <label className="mb-1.5 block font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
-              Chủ đề
+              {t("Chủ đề", "Subject")}
             </label>
             <input
               required
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              placeholder="Hợp tác studio / Yêu cầu bản quyền Ultra"
+              placeholder={t("Hợp tác studio / Yêu cầu bản quyền Ultra", "Studio partnership / Ultra team license")}
               className="w-full border border-white/20 bg-black px-3.5 py-3 text-sm text-white outline-none focus:border-white"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
-              Nội dung tin nhắn
+              {t("Nội dung tin nhắn", "Message")}
             </label>
             <textarea
               required
               rows={7}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Chia sẻ nhu cầu dựng phim hoặc câu hỏi của bạn..."
+              placeholder={t("Chia sẻ nhu cầu dựng phim hoặc câu hỏi của bạn...", "Tell us about your studio workflow or inquiry...")}
               className="w-full border border-white/20 bg-black px-3.5 py-3 text-sm text-white outline-none focus:border-white"
             />
           </div>
@@ -136,7 +142,7 @@ export default function ContactPage() {
             disabled={sending}
             className="w-full border border-white bg-white py-3.5 font-eurostile text-xs font-bold uppercase tracking-[0.22em] text-black hover:bg-neutral-200 disabled:opacity-40"
           >
-            {sending ? "Đang gửi..." : "Gửi tin nhắn"}
+            {sending ? t("Đang gửi...", "Sending...") : t("Gửi tin nhắn", "Send Message")}
           </button>
         </form>
       </div>

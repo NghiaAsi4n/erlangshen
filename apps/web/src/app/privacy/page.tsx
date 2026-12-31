@@ -1,4 +1,7 @@
+"use client";
+
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 const SECTIONS = [
   {
@@ -20,12 +23,16 @@ const SECTIONS = [
 ];
 
 export default function PrivacyPage() {
+  const { t } = useLang();
   return (
     <div className="mx-auto max-w-4xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="POLICIES // PRIVACY"
-        title="Chính sách bảo mật"
-        description="Hiệu lực từ tháng 12/2026 — phản ánh chính xác kiến trúc kỹ thuật local-first của Erlang Shen."
+        eyebrow={t("CHÍNH SÁCH // BẢO MẬT", "POLICIES // PRIVACY")}
+        title={t("Chính sách bảo mật", "Privacy Policy")}
+        description={t(
+          "Hiệu lực từ tháng 12/2026 — phản ánh chính xác kiến trúc kỹ thuật local-first của Erlang Shen.",
+          "Effective December 2026 — reflects Erlang Shen's local-first desktop architecture.",
+        )}
         meta="DECREE 13/2023 & GDPR"
       />
 

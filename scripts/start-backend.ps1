@@ -1,13 +1,18 @@
-# Start all Erlang Shen microservices + Local Engine + Web dev server in background jobs
-$root = "C:\Users\Innotech\repos\erlang-shen"
+# Start all Erlang Shen microservices + Local Engine
+$root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 Write-Output "Starting Erlang Shen Microservices Stack..."
 $env:AUTH_DATA_FILE = "$root\.data\auth.json"
+$env:PORT = "8081"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/auth-service/dist/index.js"
+$env:PORT = "8082"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/license-service/dist/index.js"
+$env:PORT = "8083"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/catalog-service/dist/index.js"
+$env:PORT = "8080"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/api-gateway/dist/index.js"
+$env:LICENSE_SERVICE_URL = "http://127.0.0.1:8082"
 Start-Process -NoNewWindow -FilePath "python" -ArgumentList "-m","uvicorn","app.main:app","--app-dir","services/ai-gateway-service","--host","127.0.0.1","--port","8084"
 Start-Process -NoNewWindow -FilePath "python" -ArgumentList "-m","uvicorn","app.main:app","--app-dir","apps/local-engine","--host","127.0.0.1","--port","18920"
 Write-Output "All backend services launched:"

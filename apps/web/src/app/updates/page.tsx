@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import type { ReleaseItem } from "@erlangshen/contracts";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 export default function UpdatesPage() {
+  const { lang, t } = useLang();
   const [releases, setReleases] = useState<ReleaseItem[]>([]);
   const [offline, setOffline] = useState(false);
 
@@ -20,9 +22,12 @@ export default function UpdatesPage() {
   return (
     <div className="mx-auto max-w-5xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="UPDATES // CHANGELOG"
-        title="Lịch sử phát hành"
-        description="Ghi chú thay đổi chính thức của Erlang Shen Desktop Studio, API Gateway và Local Media Engine."
+        eyebrow={t("CẬP NHẬT // LỊCH SỬ PHIÊN BẢN", "UPDATES // CHANGELOG")}
+        title={t("Lịch sử phát hành", "Release History")}
+        description={t(
+          "Ghi chú thay đổi chính thức của Erlang Shen Desktop Studio, API Gateway và Local Media Engine.",
+          "Official release notes for Erlang Shen Desktop Studio, API Gateway, and Local Media Engine.",
+        )}
         meta="RELEASE CHANNEL: STABLE"
       />
 
@@ -49,7 +54,7 @@ export default function UpdatesPage() {
                 <h2 className="font-eurostile text-lg font-semibold uppercase text-white">{rel.title}</h2>
               </div>
               <span className="font-mono-tech text-xs text-white/50">
-                {new Date(rel.released_at).toLocaleDateString("vi-VN")}
+                {new Date(rel.released_at).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")}
               </span>
             </div>
             <pre className="mt-4 whitespace-pre-wrap font-mono-tech text-xs leading-relaxed text-white/75">

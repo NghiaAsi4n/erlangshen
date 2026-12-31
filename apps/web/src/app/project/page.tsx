@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 const SAMPLES = [
   {
@@ -96,6 +97,7 @@ const SAMPLES = [
 const FILTERS = ["ALL", "FILM RECAP", "DOCUMENTARY", "ESSAY & SHORTS"] as const;
 
 export default function ProjectShowcasePage() {
+  const { t } = useLang();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("ALL");
   const [selectedId, setSelectedId] = useState(SAMPLES[0].id);
 
@@ -130,9 +132,12 @@ export default function ProjectShowcasePage() {
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="PROJECTS // .ESPROJ SHOWCASE"
-        title="Kho dự án mẫu"
-        description="Kiểm tra cấu trúc manifest .esproj v1.0.0, danh sách scene cuts và tải về mở trực tiếp trong Erlang Shen Desktop Studio."
+        eyebrow={t("DỰ ÁN // KHO MẪU .ESPROJ", "PROJECTS // .ESPROJ SHOWCASE")}
+        title={t("Kho dự án mẫu", "Sample Projects")}
+        description={t(
+          "Kiểm tra cấu trúc manifest .esproj v1.0.0, danh sách scene cuts và tải về mở trực tiếp trong Erlang Shen Desktop Studio.",
+          "Inspect .esproj v1.0.0 manifests, scene cuts, and download samples to open directly inside Erlang Shen Desktop Studio.",
+        )}
         meta="SCHEMA v1.0.0"
       />
 

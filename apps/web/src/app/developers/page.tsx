@@ -1,4 +1,7 @@
+"use client";
+
 import { EditorialHeader } from "@/components/EditorialHeader";
+import { useLang } from "@/lib/i18n";
 
 const ENDPOINTS = [
   { method: "POST", path: "/api/v1/auth/register/init", service: "auth-service", desc: "Start 2-step email PIN registration" },
@@ -18,12 +21,16 @@ const ENDPOINTS = [
 ];
 
 export default function DevelopersPage() {
+  const { t } = useLang();
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
       <EditorialHeader
-        eyebrow="DEVELOPERS // API & LOCAL ENGINE"
-        title="Developer Platform"
-        description="Tài liệu kiến trúc thực tế của Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust desktop shell, PostgreSQL & Redis."
+        eyebrow={t("NHÀ PHÁT TRIỂN // API & LOCAL ENGINE", "DEVELOPERS // API & LOCAL ENGINE")}
+        title={t("Nền tảng Nhà phát triển", "Developer Platform")}
+        description={t(
+          "Tài liệu kiến trúc thực tế của Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust desktop shell, PostgreSQL & Redis.",
+          "Real architecture reference for Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust shell, PostgreSQL & Redis.",
+        )}
         meta="API v1 · ENGINE v0.1.0"
       />
 

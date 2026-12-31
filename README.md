@@ -246,7 +246,7 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 ### Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and on `main`:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to any branch:
 
 | Job | What it proves |
 | :--- | :--- |

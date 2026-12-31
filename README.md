@@ -95,7 +95,7 @@ erlang-shen/
 
 ## Prerequisites
 
-- **Node.js** `>= 20` and **npm** `>= 10`
+- **Node.js** `>= 22.12` and **npm** `>= 10`
 - **Python** `>= 3.12`
 - **Rust** (`cargo` / `rustc`) and platform build tools for Tauri v2:
   - **Windows**: Visual Studio 2022 Build Tools (Desktop development with C++) + WebView2

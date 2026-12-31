@@ -13,7 +13,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json ./packages/contracts/
 COPY services/catalog-service/package.json ./services/catalog-service/
-RUN npm ci --omit=dev --workspace=@erlangshen/contracts --workspace=@erlangshen/catalog-service && npm cache clean --force
+# Package managers are only needed for this step, and their bundled dependencies get CVEs too
+RUN npm ci --omit=dev --workspace=@erlangshen/contracts --workspace=@erlangshen/catalog-service \
+  && rm -rf /root/.npm /usr/local/lib/node_modules /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=build /app/services/catalog-service/dist ./services/catalog-service/dist
 USER node

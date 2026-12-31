@@ -48,6 +48,80 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn pick_video_file() -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = 'Select Source Video'
+$d.Filter = 'Video Files (*.mp4;*.mov;*.mkv;*.avi;*.webm)|*.mp4;*.mov;*.mkv;*.avi;*.webm|All Files (*.*)|*.*'
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }
+"#;
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", script])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(if path.is_empty() { None } else { Some(path) });
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("osascript")
+            .args(["-e", "POSIX path of (choose file of type {\"public.movie\"})"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(if path.is_empty() { None } else { Some(path) });
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let out = Command::new("zenity")
+            .args(["--file-selection", "--title=Select Source Video"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(if path.is_empty() { None } else { Some(path) });
+    }
+}
+
+#[tauri::command]
+fn pick_save_path(default_name: String) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let safe_name = default_name.replace('\'', "");
+        let script = format!(
+            r#"
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.SaveFileDialog
+$d.Title = 'Export MP4 Output'
+$d.FileName = '{}'
+$d.Filter = 'MP4 Video (*.mp4)|*.mp4|Erlang Shen Project (*.esproj)|*.esproj|All Files (*.*)|*.*'
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}
+"#,
+            safe_name
+        );
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", &script])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(if path.is_empty() { None } else { Some(path) });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = default_name;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
 fn save_local_project(id: String, payload_json: String) -> Result<String, String> {
     let safe_id: String = id
         .chars()
@@ -58,9 +132,33 @@ fn save_local_project(id: String, payload_json: String) -> Result<String, String
     }
     let dir = projects_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("{}.json", safe_id));
+    let file = dir.join(format!("{}.esproj", safe_id));
     fs::write(&file, payload_json).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn delete_local_project(id: String) -> Result<bool, String> {
+    let safe_id: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if safe_id.is_empty() {
+        return Err("Invalid project id".to_string());
+    }
+    let dir = projects_dir();
+    let esproj = dir.join(format!("{}.esproj", safe_id));
+    let legacy = dir.join(format!("{}.json", safe_id));
+    let mut deleted = false;
+    if esproj.exists() {
+        fs::remove_file(&esproj).map_err(|e| e.to_string())?;
+        deleted = true;
+    }
+    if legacy.exists() {
+        fs::remove_file(&legacy).map_err(|e| e.to_string())?;
+        deleted = true;
+    }
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -73,7 +171,8 @@ fn list_local_projects() -> Result<Vec<String>, String> {
     let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.extension().and_then(|e| e.to_str()) == Some("json") {
+        let ext = p.extension().and_then(|e| e.to_str());
+        if ext == Some("esproj") || ext == Some("json") {
             if let Ok(content) = fs::read_to_string(&p) {
                 out.push(content);
             }
@@ -88,7 +187,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_machine_hwid,
             open_external_url,
+            pick_video_file,
+            pick_save_path,
             save_local_project,
+            delete_local_project,
             list_local_projects
         ])
         .run(tauri::generate_context!())

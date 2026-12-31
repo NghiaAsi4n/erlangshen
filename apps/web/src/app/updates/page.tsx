@@ -1,40 +1,71 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ReleaseItem } from "@erlangshen/contracts";
+import { EditorialHeader } from "@/components/EditorialHeader";
 import { api } from "@/lib/api";
 
 export default function UpdatesPage() {
   const [releases, setReleases] = useState<ReleaseItem[]>([]);
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    api.getReleases().then((res) => setReleases(res.items)).catch(() => {});
+    api
+      .getReleases()
+      .then((res) => setReleases(res.items))
+      .catch(() => setOffline(true));
   }, []);
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-20">
-      <p className="font-mono-tech text-xs uppercase tracking-[0.25em] text-amber-300">Changelog</p>
-      <h1 className="mt-2 font-display-cinema text-4xl font-bold text-white">Lịch sử cập nhật Erlang Shen</h1>
+    <div className="mx-auto max-w-5xl px-6 pb-24 pt-28">
+      <EditorialHeader
+        eyebrow="UPDATES // CHANGELOG"
+        title="Lịch sử phát hành"
+        description="Ghi chú thay đổi chính thức của Erlang Shen Desktop Studio, API Gateway và Local Media Engine."
+        meta="RELEASE CHANNEL: STABLE"
+      />
+
+      {offline && (
+        <div className="mt-8 border border-white/20 bg-[#050505] p-6">
+          <div className="flex items-center justify-between">
+            <span className="font-mono-tech text-xs text-[#10b981]">v0.1.0 · BASELINE</span>
+            <span className="font-mono-tech text-[11px] text-white/45">OFFLINE FALLBACK</span>
+          </div>
+          <p className="mt-3 text-sm text-white/75">
+            Local-first video ingestion, YouTube metadata probe (yt-dlp), FFmpeg scene detection, Gemini/OpenAI scripting, Vbee/Edge-TTS synthesis, VietQR checkout orders, deterministic .esproj manifests, and SSE export progress.
+          </p>
+        </div>
+      )}
 
       <div className="mt-10 space-y-6">
         {releases.map((rel) => (
-          <article key={rel.id} className="rounded-2xl border border-white/10 bg-[#101015] p-6">
-            <div className="flex items-center justify-between">
+          <article key={rel.id} className="border border-white/20 bg-[#050505] p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
               <div className="flex items-center gap-3">
-                <span className="rounded-full bg-amber-300/15 px-3 py-0.5 font-mono-tech text-xs text-amber-300">
+                <span className="border border-[#10b981]/50 bg-[#10b981]/10 px-2.5 py-0.5 font-mono-tech text-xs text-[#10b981]">
                   {rel.version}
                 </span>
-                <h2 className="text-lg font-semibold text-white">{rel.title}</h2>
+                <h2 className="font-eurostile text-lg font-semibold uppercase text-white">{rel.title}</h2>
               </div>
-              <span className="font-mono-tech text-xs text-zinc-500">
+              <span className="font-mono-tech text-xs text-white/50">
                 {new Date(rel.released_at).toLocaleDateString("vi-VN")}
               </span>
             </div>
-            <pre className="mt-4 whitespace-pre-wrap font-mono-tech text-xs leading-relaxed text-zinc-300">
+            <pre className="mt-4 whitespace-pre-wrap font-mono-tech text-xs leading-relaxed text-white/75">
               {rel.release_notes}
             </pre>
           </article>
         ))}
+      </div>
+
+      <div className="mt-10 flex flex-wrap gap-6 text-xs">
+        <Link href="/roadmap" className="text-white underline underline-offset-4">
+          Xem lộ trình phát triển (Roadmap) →
+        </Link>
+        <Link href="/download" className="text-white/65 underline underline-offset-4 hover:text-white">
+          Tải bản mới nhất
+        </Link>
       </div>
     </div>
   );

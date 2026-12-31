@@ -44,32 +44,33 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-6 py-24">
-      <div className="rounded-2xl border border-white/10 bg-[#101015] p-8">
-        <h1 className="font-display-cinema text-2xl font-bold text-white">Thiết lập Studio Workspace</h1>
-        <p className="mt-1 text-xs text-zinc-400">Hoàn tất hồ sơ trước khi kết nối Erlang Shen Desktop</p>
+    <div className="mx-auto flex min-h-[82vh] max-w-md items-center px-6 pb-20 pt-28">
+      <div className="w-full border border-white/25 bg-[#050505] p-8">
+        <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">ONBOARDING // SETUP</p>
+        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Studio Workspace</h1>
+        <p className="mt-2 text-xs text-white/55">Hoàn tất hồ sơ trước khi kết nối Erlang Shen Desktop.</p>
 
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="mb-1 block text-xs text-zinc-400">Username</label>
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/55">Username</label>
             <input
               required
               minLength={3}
               value={username}
               onChange={(e) => checkName(e.target.value)}
               placeholder="director_name"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
-            {availMsg && <p className="mt-1 text-[11px] text-amber-300">{availMsg}</p>}
+            {availMsg && <p className="mt-1 font-mono-tech text-[11px] text-[#10b981]">{availMsg}</p>}
           </div>
 
           <div>
-            <label className="mb-1 block text-xs text-zinc-400">Tên hiển thị</label>
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/55">Tên hiển thị</label>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Tên studio hoặc đạo diễn"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
           </div>
 
@@ -79,19 +80,20 @@ export default function SetupPage() {
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
-                className={`rounded-xl border p-3 text-xs font-semibold uppercase ${
-                  mode === m
-                    ? "border-amber-300 bg-amber-400/15 text-amber-200"
-                    : "border-white/10 bg-black/40 text-zinc-400"
+                className={`border p-3 font-eurostile text-xs font-semibold uppercase tracking-wider ${
+                  mode === m ? "border-white bg-white text-black" : "border-white/20 bg-black text-white/60"
                 }`}
               >
-                {m === "personal" ? "Personal Studio" : "Team Studio"}
+                {m === "personal" ? "Personal" : "Team Studio"}
               </button>
             ))}
           </div>
 
-          {error && <p className="text-xs text-red-400">{error}</p>}
-          <button type="submit" className="w-full rounded-lg bg-amber-300 py-2.5 text-xs font-semibold text-black">
+          {error && <p className="border border-red-400/35 bg-red-500/10 p-2.5 text-xs text-red-200">{error}</p>}
+          <button
+            type="submit"
+            className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200"
+          >
             Hoàn tất thiết lập
           </button>
         </form>

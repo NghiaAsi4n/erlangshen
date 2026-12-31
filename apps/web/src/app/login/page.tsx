@@ -12,6 +12,7 @@ function LoginForm() {
 
   const [email, setEmail] = useState("demo@erlangshen.app");
   const [password, setPassword] = useState("Demo@123456");
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -35,50 +36,66 @@ function LoginForm() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-6 py-24">
-      <div className="rounded-2xl border border-white/10 bg-[#101015] p-8">
-        <h1 className="font-display-cinema text-2xl font-bold text-white">Đăng nhập</h1>
-        <p className="mt-1 text-xs text-zinc-400">
-          Demo: <span className="font-mono-tech text-amber-200">demo@erlangshen.app / Demo@123456</span>
+    <div className="mx-auto flex min-h-[82vh] max-w-md items-center px-6 pb-20 pt-28">
+      <div className="w-full border border-white/25 bg-[#050505] p-8">
+        <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">
+          ERLANG SHEN // PORTAL
+        </p>
+        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Đăng nhập</h1>
+        <p className="mt-2 font-mono-tech text-[11px] text-white/50">
+          Demo: <span className="text-white/80">demo@erlangshen.app / Demo@123456</span>
         </p>
 
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="mb-1 block text-xs text-zinc-400">Email</label>
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
+              Email
+            </label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white outline-none focus:border-amber-300"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-zinc-400">Mật khẩu</label>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="font-mono-tech text-[10px] uppercase tracking-wider text-white/55">
+                Mật khẩu
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                className="font-mono-tech text-[10px] uppercase text-white/45 hover:text-white"
+              >
+                {showPw ? "Ẩn" : "Hiện"}
+              </button>
+            </div>
             <input
-              type="password"
+              type={showPw ? "text" : "password"}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white outline-none focus:border-amber-300"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
           </div>
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && <p className="border border-red-400/35 bg-red-500/10 p-2.5 text-xs text-red-200">{error}</p>}
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-amber-300 py-2.5 text-xs font-semibold uppercase tracking-wider text-black hover:bg-amber-200"
+            className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200 disabled:opacity-40"
           >
             {loading ? "Đang xác thực..." : "Đăng nhập"}
           </button>
         </form>
 
-        <div className="mt-5 flex items-center justify-between text-xs text-zinc-400">
+        <div className="mt-6 flex items-center justify-between border-t border-white/15 pt-4 text-xs text-white/55">
           <Link href="/forgot-password" className="hover:text-white">
             Quên mật khẩu?
           </Link>
-          <Link href="/register" className="text-amber-300 hover:underline">
-            Đăng ký tài khoản →
+          <Link href="/register" className="text-white underline underline-offset-4">
+            Tạo tài khoản →
           </Link>
         </div>
       </div>

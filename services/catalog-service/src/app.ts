@@ -4,9 +4,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   BRAND_NAME,
+  type ContactMessage,
   type FeedbackItem,
   type PublicSystemInfo,
   type ReleaseItem,
+  type RoadmapItem,
 } from "@erlangshen/contracts";
 
 const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
@@ -29,10 +31,83 @@ function extractAuth(c: { req: { header: (k: string) => string | undefined } }) 
 export class CatalogStore {
   releases = new Map<string, ReleaseItem>();
   feedbacks = new Map<string, FeedbackItem>();
+  contacts = new Map<string, ContactMessage>();
+  roadmap = new Map<string, RoadmapItem>();
   systemConfig: Omit<PublicSystemInfo, "latest_release" | "server_time">;
 
   constructor() {
     const now = new Date().toISOString();
+    const initialRoadmap: RoadmapItem[] = [
+      {
+        id: "rm_01",
+        code: "RM-01",
+        quarter: "Q1 2027",
+        title: "Multi-Track Timeline & Audio Ducking",
+        summary: "Synchronize video cuts, original soundtrack, Vbee narration, and SFX across parallel tracks with automatic ducking.",
+        status: "in_progress",
+        progress_pct: 68,
+        votes: 142,
+        tags: ["Timeline", "FFmpeg", "Audio"],
+      },
+      {
+        id: "rm_02",
+        code: "RM-02",
+        quarter: "Q1 2027",
+        title: "4K 60fps Hardware Export (NVENC / VideoToolbox)",
+        summary: "GPU-accelerated H.264/H.265 local rendering with automatic CPU fallback and real-time SSE progress streaming.",
+        status: "in_progress",
+        progress_pct: 55,
+        votes: 128,
+        tags: ["GPU", "Export", "Desktop"],
+      },
+      {
+        id: "rm_03",
+        code: "RM-03",
+        quarter: "Q2 2027",
+        title: "Local WhisperX Word-Level Alignment",
+        summary: "On-device speech indexing with speaker diarization and frame-accurate subtitle burn-in (.srt / .ass).",
+        status: "planned",
+        progress_pct: 32,
+        votes: 96,
+        tags: ["ASR", "Local-First", "Subtitles"],
+      },
+      {
+        id: "rm_04",
+        code: "RM-04",
+        quarter: "Q2 2027",
+        title: "Linux Desktop Builds (.deb & AppImage)",
+        summary: "Signed Ubuntu 22.04+ and Arch Linux builds with VA-API acceleration and auto-update support.",
+        status: "planned",
+        progress_pct: 24,
+        votes: 84,
+        tags: ["Linux", "Tauri v2"],
+      },
+      {
+        id: "rm_05",
+        code: "RM-05",
+        quarter: "Q3 2027",
+        title: "Live YouTube Chapter & Transcript Sync",
+        summary: "Pull YouTube chapters and captions directly into .esproj timelines to accelerate long-form recaps.",
+        status: "planned",
+        progress_pct: 18,
+        votes: 73,
+        tags: ["YouTube", "Ingest"],
+      },
+      {
+        id: "rm_06",
+        code: "RM-06",
+        quarter: "2027+",
+        title: "Collaborative Team Studio Workspaces",
+        summary: "Encrypted metadata sync of .esproj manifests, comments, and shared brand presets across Ultra team seats.",
+        status: "planned",
+        progress_pct: 10,
+        votes: 61,
+        tags: ["Teams", "Sync"],
+      },
+    ];
+    for (const r of initialRoadmap) {
+      this.roadmap.set(r.id, r);
+    }
     const initialRelease: ReleaseItem = {
       id: "rel_erlangshen_010",
       version: "v0.1.0",
@@ -98,7 +173,14 @@ export function createCatalogApp(store = new CatalogStore()) {
   const app = new Hono();
 
   app.get("/health", (c) =>
-    c.json({ service: "catalog-service", status: "ok", releases: store.releases.size, feedbacks: store.feedbacks.size }),
+    c.json({
+      service: "catalog-service",
+      status: "ok",
+      releases: store.releases.size,
+      feedbacks: store.feedbacks.size,
+      contacts: store.contacts.size,
+      roadmap: store.roadmap.size,
+    }),
   );
 
   app.get("/locale/detect", (c) => {
@@ -124,15 +206,62 @@ export function createCatalogApp(store = new CatalogStore()) {
     return c.json({ items });
   });
 
-  // Feedback
+  // Roadmap
+  app.get("/public/roadmap", (c) => {
+    const items = Array.from(store.roadmap.values());
+    return c.json({ items });
+  });
+
+  app.post("/public/roadmap/:id/vote", (c) => {
+    const item = store.roadmap.get(c.req.param("id"));
+    if (!item) return c.json({ error: "Roadmap item not found", code: "NOT_FOUND" }, 404);
+    item.votes += 1;
+    return c.json({ item });
+  });
+
+  // Contact & Support Tickets
+  app.post("/public/contact", async (c) => {
+    const auth = extractAuth(c);
+    const body = z
+      .object({
+        name: z.string().min(1).max(120),
+        email: z.string().email(),
+        subject: z.string().min(3).max(160),
+        message: z.string().min(5).max(5000),
+        source: z.enum(["contact", "support"]).default("contact"),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid contact payload", code: "INVALID_INPUT" }, 400);
+    const now = new Date().toISOString();
+    const item: ContactMessage = {
+      id: `cnt_${crypto.randomBytes(6).toString("hex")}`,
+      user_id: auth?.userId ?? null,
+      name: body.data.name,
+      email: body.data.email,
+      subject: body.data.subject,
+      message: body.data.message,
+      source: body.data.source,
+      status: "open",
+      created_at: now,
+      updated_at: now,
+    };
+    store.contacts.set(item.id, item);
+    return c.json({ contact: item }, 201);
+  });
+
+  // Feedback (extended bug report / feature proposal)
   app.post("/feedback", async (c) => {
     const auth = extractAuth(c);
     const body = z
       .object({
-        email: z.string().email().optional(),
+        email: z.string().email().optional().or(z.literal("")),
         category: z.enum(["bug", "feature", "general"]).default("general"),
+        scope: z.enum(["web", "desktop", "ai", "billing", "other"]).optional(),
+        severity: z.enum(["low", "medium", "high"]).optional(),
         subject: z.string().min(3).max(160),
         message: z.string().min(5).max(4000),
+        attachment_name: z.string().max(180).optional(),
+        attachment_data_url: z.string().max(3_000_000).optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid feedback payload", code: "INVALID_INPUT" }, 400);
@@ -140,10 +269,14 @@ export function createCatalogApp(store = new CatalogStore()) {
     const item: FeedbackItem = {
       id: `fb_${crypto.randomBytes(6).toString("hex")}`,
       user_id: auth?.userId ?? null,
-      email: body.data.email ?? null,
+      email: body.data.email ? body.data.email : null,
       category: body.data.category,
+      scope: body.data.scope ?? "web",
+      severity: body.data.severity ?? "medium",
       subject: body.data.subject,
       message: body.data.message,
+      attachment_name: body.data.attachment_name ?? null,
+      attachment_data_url: body.data.attachment_data_url ?? null,
       status: "open",
       created_at: now,
       updated_at: now,
@@ -250,6 +383,25 @@ export function createCatalogApp(store = new CatalogStore()) {
     const existed = store.feedbacks.delete(c.req.param("id"));
     if (!existed) return c.json({ error: "Not found", code: "NOT_FOUND" }, 404);
     return c.json({ ok: true });
+  });
+
+  app.get("/admin/contacts", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const items = Array.from(store.contacts.values()).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return c.json({ items });
+  });
+
+  app.patch("/admin/contacts/:id", async (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const item = store.contacts.get(c.req.param("id"));
+    if (!item) return c.json({ error: "Not found", code: "NOT_FOUND" }, 404);
+    const body = z
+      .object({ status: z.enum(["open", "replied", "closed"]) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid status", code: "INVALID_INPUT" }, 400);
+    item.status = body.data.status;
+    item.updated_at = new Date().toISOString();
+    return c.json({ contact: item });
   });
 
   app.put("/admin/system-config", async (c) => {

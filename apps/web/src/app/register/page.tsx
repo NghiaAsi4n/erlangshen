@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, saveAuthSession } from "@/lib/api";
@@ -31,17 +32,20 @@ export default function RegisterPage() {
     try {
       const res = await api.registerVerify(email, pin);
       saveAuthSession(res, res.user);
-      router.push("/portal");
+      router.push("/setup");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Mã PIN không hợp lệ");
     }
   }
 
   return (
-    <div className="mx-auto max-w-md px-6 py-24">
-      <div className="rounded-2xl border border-white/10 bg-[#101015] p-8">
-        <h1 className="font-display-cinema text-2xl font-bold text-white">Tạo tài khoản Erlang Shen</h1>
-        <p className="mt-1 text-xs text-zinc-400">Bước {step}/2 — Xác thực qua mã PIN 6 chữ số</p>
+    <div className="mx-auto flex min-h-[82vh] max-w-md items-center px-6 pb-20 pt-28">
+      <div className="w-full border border-white/25 bg-[#050505] p-8">
+        <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">
+          REGISTRATION // STEP {step}/2
+        </p>
+        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Tạo tài khoản</h1>
+        <p className="mt-2 text-xs text-white/55">Xác thực email bằng mã PIN 6 chữ số (TTL 300s).</p>
 
         {step === 1 ? (
           <form onSubmit={onInit} className="mt-6 space-y-4">
@@ -50,8 +54,8 @@ export default function RegisterPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              placeholder="Địa chỉ email"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
             <input
               type="password"
@@ -60,17 +64,20 @@ export default function RegisterPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Mật khẩu (tối thiểu 8 ký tự)"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
-            {error && <p className="text-xs text-red-400">{error}</p>}
-            <button type="submit" className="w-full rounded-lg bg-amber-300 py-2.5 text-xs font-semibold text-black">
+            {error && <p className="border border-red-400/35 bg-red-500/10 p-2.5 text-xs text-red-200">{error}</p>}
+            <button
+              type="submit"
+              className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200"
+            >
               Gửi mã PIN xác thực
             </button>
           </form>
         ) : (
           <form onSubmit={onVerify} className="mt-6 space-y-4">
             {devPin && (
-              <div className="rounded-lg border border-amber-300/30 bg-amber-400/10 p-3 font-mono-tech text-xs text-amber-200">
+              <div className="border border-[#10b981]/40 bg-[#10b981]/10 p-3 font-mono-tech text-xs text-[#10b981]">
                 Dev PIN: <strong>{devPin}</strong>
               </div>
             )}
@@ -79,15 +86,25 @@ export default function RegisterPage() {
               maxLength={6}
               value={pin}
               onChange={(e) => setPin(e.target.value)}
-              placeholder="Nhập mã PIN 6 chữ số"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-center font-mono-tech text-lg tracking-[0.4em] text-white"
+              placeholder="000000"
+              className="w-full border border-white/20 bg-black px-3 py-3 text-center font-mono-tech text-xl tracking-[0.45em] text-white outline-none focus:border-white"
             />
-            {error && <p className="text-xs text-red-400">{error}</p>}
-            <button type="submit" className="w-full rounded-lg bg-amber-300 py-2.5 text-xs font-semibold text-black">
+            {error && <p className="border border-red-400/35 bg-red-500/10 p-2.5 text-xs text-red-200">{error}</p>}
+            <button
+              type="submit"
+              className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200"
+            >
               Xác nhận &amp; Hoàn tất
             </button>
           </form>
         )}
+
+        <div className="mt-6 border-t border-white/15 pt-4 text-center text-xs text-white/55">
+          Đã có tài khoản?{" "}
+          <Link href="/login" className="text-white underline underline-offset-4">
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     </div>
   );

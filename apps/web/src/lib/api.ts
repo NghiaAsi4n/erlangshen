@@ -2,12 +2,21 @@ import {
   AUTH_CHANGE_EVENT,
   STORAGE_KEYS,
   type AuthSession,
+  type BillingCycle,
+  type CheckoutOrderRecord,
+  type ContactMessage,
   type FeedbackItem,
+  type FeedbackScope,
+  type FeedbackSeverity,
   type LangCode,
   type LicensedDevice,
+  type PaidPlanTier,
+  type PlanEntitlements,
   type PlanTier,
+  type PromptPreset,
   type PublicSystemInfo,
   type ReleaseItem,
+  type RoadmapItem,
   type SubscriptionRecord,
   type ThemeMode,
   type UserProfile,
@@ -93,6 +102,22 @@ async function request<T>(
 export const api = {
   getSystem: () => request<PublicSystemInfo>("/public/system"),
   getReleases: () => request<{ items: ReleaseItem[] }>("/public/releases"),
+  getRoadmap: () => request<{ items: RoadmapItem[] }>("/public/roadmap"),
+  voteRoadmap: (id: string) =>
+    request<{ item: RoadmapItem }>(`/public/roadmap/${encodeURIComponent(id)}/vote`, { method: "POST" }),
+  submitContact: (payload: {
+    name: string;
+    email: string;
+    subject: string;
+    message: string;
+    source?: "contact" | "support";
+  }) =>
+    request<{ contact: ContactMessage }>("/public/contact", {
+      method: "POST",
+      body: payload,
+      requiresAuth: Boolean(getAccessToken()),
+    }),
+  getPresets: () => request<{ items: PromptPreset[] }>("/ai/presets"),
   detectLocale: () => request<{ language: LangCode; theme: ThemeMode }>("/locale/detect"),
 
   login: (email: string, password: string) =>
@@ -164,11 +189,46 @@ export const api = {
   },
 
   getMe: () => request<{ user: UserProfile }>("/auth/me", { requiresAuth: true }),
-  getSubscription: () => request<{ subscription: SubscriptionRecord }>("/auth/subscription", { requiresAuth: true }),
-  updateSubscription: (plan: PlanTier, billing_cycle: "monthly" | "annual") =>
+  getSubscription: () =>
+    request<{ subscription: SubscriptionRecord; entitlements?: PlanEntitlements }>("/auth/subscription", {
+      requiresAuth: true,
+    }),
+  getEntitlements: () =>
+    request<{
+      plan: PlanTier;
+      billing_cycle: BillingCycle;
+      entitlements: PlanEntitlements;
+      quota: { used: number; limit: number; remaining: number };
+      workstations: { active: number; limit: number };
+    }>("/auth/entitlements", { requiresAuth: true }),
+  updateSubscription: (plan: PlanTier, billing_cycle: BillingCycle) =>
     request<{ subscription: SubscriptionRecord }>("/auth/subscription", {
       method: "POST",
       body: { plan, billing_cycle },
+      requiresAuth: true,
+    }),
+
+  // VietQR Checkout Orders
+  createCheckoutOrder: (plan: PaidPlanTier, billing_cycle: BillingCycle) =>
+    request<{ order: CheckoutOrderRecord; sandbox_mode?: boolean }>("/auth/checkout/orders", {
+      method: "POST",
+      body: { plan, billing_cycle },
+      requiresAuth: true,
+    }),
+  listCheckoutOrders: () =>
+    request<{ items: CheckoutOrderRecord[] }>("/auth/checkout/orders", { requiresAuth: true }),
+  getCheckoutOrder: (id: string) =>
+    request<{ order: CheckoutOrderRecord }>(`/auth/checkout/orders/${encodeURIComponent(id)}`, {
+      requiresAuth: true,
+    }),
+  confirmCheckoutOrder: (id: string) =>
+    request<{ order: CheckoutOrderRecord; subscription: SubscriptionRecord }>(
+      `/auth/checkout/orders/${encodeURIComponent(id)}/confirm`,
+      { method: "POST", requiresAuth: true },
+    ),
+  cancelCheckoutOrder: (id: string) =>
+    request<{ order: CheckoutOrderRecord }>(`/auth/checkout/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
       requiresAuth: true,
     }),
 
@@ -206,15 +266,27 @@ export const api = {
       requiresAuth: true,
     }),
 
-  submitFeedback: (payload: { category: "bug" | "feature" | "general"; subject: string; message: string; email?: string }) =>
-    request("/feedback", { method: "POST", body: payload, requiresAuth: Boolean(getAccessToken()) }),
+  submitFeedback: (payload: {
+    category: "bug" | "feature" | "general";
+    scope?: FeedbackScope;
+    severity?: FeedbackSeverity;
+    subject: string;
+    message: string;
+    email?: string;
+    attachment_name?: string;
+    attachment_data_url?: string;
+  }) => request("/feedback", { method: "POST", body: payload, requiresAuth: Boolean(getAccessToken()) }),
 
   // Admin
   adminOverview: () =>
-    request<{ total_users: number; total_devices: number; total_releases: number; telemetry: Record<string, number> }>(
-      "/admin/overview",
-      { requiresAuth: true },
-    ),
+    request<{
+      total_users: number;
+      total_devices: number;
+      total_releases: number;
+      orders_pending?: number;
+      contacts_open?: number;
+      telemetry: Record<string, number>;
+    }>("/admin/overview", { requiresAuth: true }),
   adminUsers: () => request<{ items: UserProfile[]; total: number }>("/admin/users", { requiresAuth: true }),
   adminDevices: () =>
     request<{ items: LicensedDevice[]; banned_hwids: string[] }>("/admin/devices", { requiresAuth: true }),
@@ -222,6 +294,12 @@ export const api = {
     request("/admin/devices/ban-hwid", { method: "POST", body: { hwid }, requiresAuth: true }),
   adminUnbanHwid: (hwid: string) =>
     request("/admin/devices/unban-hwid", { method: "POST", body: { hwid }, requiresAuth: true }),
+  adminOrders: () => request<{ items: CheckoutOrderRecord[] }>("/admin/orders", { requiresAuth: true }),
+  adminApproveOrder: (id: string) =>
+    request(`/admin/orders/${encodeURIComponent(id)}/approve`, { method: "POST", requiresAuth: true }),
+  adminContacts: () => request<{ items: ContactMessage[] }>("/admin/contacts", { requiresAuth: true }),
+  adminUpdateContact: (id: string, status: ContactMessage["status"]) =>
+    request(`/admin/contacts/${encodeURIComponent(id)}`, { method: "PATCH", body: { status }, requiresAuth: true }),
   adminFeedbacks: () => request<{ items: FeedbackItem[] }>("/admin/feedback", { requiresAuth: true }),
   adminUpdateFeedback: (id: string, status: FeedbackItem["status"]) =>
     request(`/admin/feedback/${encodeURIComponent(id)}`, { method: "PATCH", body: { status }, requiresAuth: true }),

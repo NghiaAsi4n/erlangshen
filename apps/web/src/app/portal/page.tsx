@@ -5,38 +5,46 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AuthSession,
+  CheckoutOrderRecord,
   LangCode,
   LicensedDevice,
+  PlanEntitlements,
   SubscriptionRecord,
   UserProfile,
   WorkspaceMode,
 } from "@erlangshen/contracts";
-import { Cpu, CreditCard, LogOut, Monitor, Settings, Shield } from "lucide-react";
+import { Check, Cpu, CreditCard, LogOut, Minus, Monitor, Settings, Shield } from "lucide-react";
+import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getAccessToken, updateStoredUser } from "@/lib/api";
 
-type TabId = "overview" | "devices" | "sessions" | "settings";
+type TabId = "overview" | "devices" | "orders" | "sessions" | "settings";
 
 export default function PortalPage() {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("overview");
   const [user, setUser] = useState<UserProfile | null>(null);
   const [sub, setSub] = useState<SubscriptionRecord | null>(null);
+  const [ent, setEnt] = useState<PlanEntitlements | null>(null);
   const [devices, setDevices] = useState<LicensedDevice[]>([]);
+  const [orders, setOrders] = useState<CheckoutOrderRecord[]>([]);
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
   async function loadAll() {
     try {
-      const [meRes, subRes, devRes, sesRes] = await Promise.all([
+      const [meRes, subRes, devRes, ordRes, sesRes] = await Promise.all([
         api.getMe(),
         api.getSubscription(),
         api.listDevices(),
+        api.listCheckoutOrders().catch(() => ({ items: [] as CheckoutOrderRecord[] })),
         api.listSessions(),
       ]);
       setUser(meRes.user);
       setSub(subRes.subscription);
+      setEnt(subRes.entitlements ?? null);
       setDevices(devRes.items);
+      setOrders(ordRes.items);
       setSessions(sesRes.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tải dữ liệu Portal");
@@ -77,24 +85,26 @@ export default function PortalPage() {
   const TABS: Array<{ id: TabId; label: string }> = [
     { id: "overview", label: "Overview" },
     { id: "devices", label: `Devices (${devices.length})` },
+    { id: "orders", label: `Orders (${orders.length})` },
     { id: "sessions", label: `Sessions (${sessions.length})` },
-    { id: "settings", label: "Account Settings" },
+    { id: "settings", label: "Settings" },
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-6 py-16">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-        <div>
-          <p className="font-mono-tech text-xs uppercase tracking-[0.2em] text-amber-300">Erlang Shen Studio Portal</p>
-          <h1 className="mt-1 text-2xl font-bold text-white">
-            Xin chào, {user?.display_name || user?.email || "..."}
-          </h1>
+    <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex-1 min-w-[260px]">
+          <EditorialHeader
+            eyebrow="STUDIO PORTAL // ACCOUNT"
+            title={user?.display_name || user?.email || "Studio Portal"}
+            meta={`PLAN: ${(sub?.plan ?? "free").toUpperCase()}`}
+          />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pb-2">
           {user?.role === "admin" && (
             <Link
               href="/admin"
-              className="rounded-lg border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-200"
+              className="border border-[#10b981] bg-[#10b981]/10 px-4 py-2 font-mono-tech text-xs uppercase text-[#10b981]"
             >
               Admin Console
             </Link>
@@ -102,7 +112,7 @@ export default function PortalPage() {
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-xs text-zinc-300 hover:bg-white/5"
+            className="inline-flex items-center gap-2 border border-white/25 px-4 py-2 font-mono-tech text-xs uppercase text-white/75 hover:border-white hover:text-white"
           >
             <LogOut className="h-3.5 w-3.5" />
             Đăng xuất
@@ -111,14 +121,16 @@ export default function PortalPage() {
       </div>
 
       {/* Tabs */}
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="mt-8 flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
-              tab === t.id ? "bg-amber-300 text-black" : "bg-white/5 text-zinc-300 hover:bg-white/10"
+            className={`border px-4 py-2 font-eurostile text-xs font-semibold uppercase tracking-[0.14em] transition ${
+              tab === t.id
+                ? "border-white bg-white text-black"
+                : "border-white/20 bg-black text-white/70 hover:border-white/50"
             }`}
           >
             {t.label}
@@ -127,90 +139,109 @@ export default function PortalPage() {
       </div>
 
       {error && (
-        <div className="mt-6 rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-xs text-red-200">{error}</div>
+        <div className="mt-6 border border-red-400/35 bg-red-500/10 p-4 font-mono-tech text-xs text-red-200">{error}</div>
       )}
 
       {tab === "overview" && (
-        <div className="mt-8 grid gap-5 md:grid-cols-3">
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-6">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Active License</span>
-              <CreditCard className="h-4 w-4 text-amber-300" />
+        <div className="mt-8 space-y-6">
+          <div className="grid gap-5 md:grid-cols-3">
+            <div className="border border-white/20 bg-[#050505] p-6">
+              <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase text-white/50">
+                <span>Active License</span>
+                <CreditCard className="h-4 w-4 text-[#10b981]" />
+              </div>
+              <div className="mt-3 font-eurostile-extended text-2xl font-bold uppercase text-white">
+                {sub?.plan ?? "free"}
+              </div>
+              <p className="mt-1 font-mono-tech text-xs text-white/55">
+                {sub?.max_workstations ?? 0} workstations · {sub?.billing_cycle ?? "monthly"}
+              </p>
+              <Link href="/pricing" className="mt-4 inline-block font-mono-tech text-xs text-white underline underline-offset-4">
+                Nâng cấp / Gia hạn →
+              </Link>
             </div>
-            <div className="mt-3 font-display-cinema text-2xl font-bold uppercase text-white">
-              {sub?.plan ?? "free"}
+
+            <div className="border border-white/20 bg-[#050505] p-6">
+              <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase text-white/50">
+                <span>AI Quota</span>
+                <Cpu className="h-4 w-4 text-[#10b981]" />
+              </div>
+              <div className="mt-3 font-mono-tech text-2xl font-bold text-white">
+                {sub ? `${sub.used_quota_credits} / ${sub.monthly_quota_credits}` : "0 / 0"}
+              </div>
+              <p className="mt-1 text-xs text-white/55">Credits đã dùng trong chu kỳ tháng</p>
             </div>
-            <p className="mt-1 text-xs text-zinc-400">
-              {sub?.max_workstations ?? 0} desktop workstations · {sub?.billing_cycle ?? "monthly"}
-            </p>
-            <Link href="/pricing" className="mt-4 inline-block text-xs font-medium text-amber-300 hover:underline">
-              Quản lý gói cước →
-            </Link>
+
+            <div className="border border-white/20 bg-[#050505] p-6">
+              <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase text-white/50">
+                <span>Workspace</span>
+                <Shield className="h-4 w-4 text-[#10b981]" />
+              </div>
+              <div className="mt-3 font-mono-tech text-2xl font-bold uppercase text-white">
+                {user?.workspace_mode ?? "personal"}
+              </div>
+              <p className="mt-1 text-xs text-white/55">{sessions.length} phiên đang hoạt động</p>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-6">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>AI Quota</span>
-              <Cpu className="h-4 w-4 text-amber-300" />
+          {ent && (
+            <div className="border border-white/20 bg-[#050505] p-6">
+              <div className="mb-4 font-mono-tech text-[11px] uppercase tracking-[0.2em] text-white/55">
+                ENTITLEMENTS // {ent.tier.toUpperCase()}
+              </div>
+              <div className="grid gap-3 text-xs sm:grid-cols-2 md:grid-cols-4">
+                {[
+                  { label: "Vbee Voiceover", ok: ent.vbeeVoiceover },
+                  { label: "Timeline Editing", ok: ent.timelineEdit },
+                  { label: "YouTube Ingest", ok: ent.youtubeIngest },
+                  { label: `Export ${ent.maxExportResolution.toUpperCase()}`, ok: ent.mp4Export },
+                ].map((f) => (
+                  <div key={f.label} className="flex items-center gap-2 border border-white/10 px-3 py-2.5 font-mono-tech">
+                    {f.ok ? <Check className="h-3.5 w-3.5 text-[#10b981]" /> : <Minus className="h-3.5 w-3.5 text-white/30" />}
+                    <span className={f.ok ? "text-white" : "text-white/40"}>{f.label}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="mt-3 font-mono-tech text-2xl font-bold text-white">
-              {sub ? `${sub.used_quota_credits} / ${sub.monthly_quota_credits}` : "0 / 0"}
-            </div>
-            <p className="mt-1 text-xs text-zinc-400">Credits đã dùng trong chu kỳ tháng</p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-6">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Studio Workspace</span>
-              <Shield className="h-4 w-4 text-amber-300" />
-            </div>
-            <div className="mt-3 font-mono-tech text-2xl font-bold uppercase text-white">
-              {user?.workspace_mode ?? "personal"}
-            </div>
-            <p className="mt-1 text-xs text-zinc-400">{sessions.length} phiên đang hoạt động</p>
-          </div>
+          )}
         </div>
       )}
 
       {tab === "devices" && (
-        <section className="mt-8 rounded-2xl border border-white/10 bg-[#101015] p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-              <Monitor className="h-4 w-4 text-amber-300" />
+        <section className="mt-8 border border-white/20 bg-[#050505] p-6">
+          <div className="flex items-center justify-between border-b border-white/15 pb-4">
+            <h2 className="flex items-center gap-2 font-eurostile text-sm font-semibold uppercase text-white">
+              <Monitor className="h-4 w-4 text-[#10b981]" />
               Licensed Desktop Devices (HWID)
             </h2>
-            <Link href="/download" className="text-xs text-amber-300 hover:underline">
+            <Link href="/download" className="font-mono-tech text-xs text-white underline underline-offset-4">
               Tải Desktop App
             </Link>
           </div>
-          <div className="mt-4 divide-y divide-white/10">
+          <div className="divide-y divide-white/10">
             {devices.length === 0 ? (
-              <p className="py-6 text-xs text-zinc-500">Chưa có thiết bị Desktop nào được ghép nối.</p>
+              <p className="py-6 text-xs text-white/50">Chưa có thiết bị Desktop nào được ghép nối.</p>
             ) : (
               devices.map((d) => (
-                <div key={d.id} className="flex flex-wrap items-center justify-between gap-4 py-3 text-xs">
+                <div key={d.id} className="flex flex-wrap items-center justify-between gap-4 py-4 text-xs">
                   <div>
                     <div className="font-medium text-white">{d.device_name}</div>
-                    <div className="font-mono-tech text-[11px] text-zinc-500">
+                    <div className="font-mono-tech text-[11px] text-white/50">
                       {d.platform} ({d.arch}) · {d.app_version} · HWID: {d.hwid}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 font-mono-tech text-[10px] uppercase ${
+                      className={`border px-2 py-0.5 font-mono-tech text-[10px] uppercase ${
                         d.status === "active"
-                          ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-red-500/15 text-red-300"
+                          ? "border-[#10b981]/50 text-[#10b981]"
+                          : "border-red-400/40 text-red-300"
                       }`}
                     >
                       {d.status}
                     </span>
                     {d.status === "active" && (
-                      <button
-                        type="button"
-                        onClick={() => revokeDevice(d.id)}
-                        className="text-red-300 hover:underline"
-                      >
+                      <button type="button" onClick={() => revokeDevice(d.id)} className="text-red-300 hover:underline">
                         Thu hồi
                       </button>
                     )}
@@ -222,40 +253,72 @@ export default function PortalPage() {
         </section>
       )}
 
+      {tab === "orders" && (
+        <section className="mt-8 border border-white/20 bg-[#050505] p-6">
+          <div className="flex items-center justify-between border-b border-white/15 pb-4">
+            <h2 className="font-eurostile text-sm font-semibold uppercase text-white">Lịch sử đơn hàng VietQR</h2>
+            <Link href="/pricing" className="font-mono-tech text-xs text-white underline underline-offset-4">
+              Tạo đơn mới
+            </Link>
+          </div>
+          <div className="divide-y divide-white/10 text-xs">
+            {orders.length === 0 ? (
+              <p className="py-6 text-white/50">Chưa có đơn hàng thanh toán nào.</p>
+            ) : (
+              orders.map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                  <div>
+                    <div className="font-mono-tech font-medium text-white">
+                      {o.transfer_code} · {o.plan.toUpperCase()} ({o.billing_cycle})
+                    </div>
+                    <div className="font-mono-tech text-[11px] text-white/50">
+                      {o.amount_vnd.toLocaleString("vi-VN")} đ · {new Date(o.created_at).toLocaleString("vi-VN")}
+                    </div>
+                  </div>
+                  <span
+                    className={`border px-2 py-0.5 font-mono-tech text-[10px] uppercase ${
+                      o.status === "paid" ? "border-[#10b981]/50 text-[#10b981]" : "border-white/25 text-white/70"
+                    }`}
+                  >
+                    {o.status}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
       {tab === "sessions" && (
-        <section className="mt-8 rounded-2xl border border-white/10 bg-[#101015] p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white">Active Sessions</h2>
+        <section className="mt-8 border border-white/20 bg-[#050505] p-6">
+          <div className="flex items-center justify-between border-b border-white/15 pb-4">
+            <h2 className="font-eurostile text-sm font-semibold uppercase text-white">Active Sessions</h2>
             <button
               type="button"
               onClick={() => revokeSession(undefined, true)}
-              className="rounded-lg border border-red-400/30 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10"
+              className="border border-red-400/40 px-3 py-1.5 font-mono-tech text-[11px] uppercase text-red-300 hover:bg-red-500/10"
             >
-              Đăng xuất tất cả phiên khác
+              Đăng xuất phiên khác
             </button>
           </div>
-          <div className="mt-4 divide-y divide-white/10 text-xs">
+          <div className="divide-y divide-white/10 text-xs">
             {sessions.map((s) => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                 <div>
                   <div className="font-medium text-white">
                     {s.device_label}{" "}
                     {s.is_current && (
-                      <span className="ml-2 rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono-tech text-[10px] text-emerald-300">
+                      <span className="ml-2 border border-[#10b981]/50 px-1.5 py-0.5 font-mono-tech text-[10px] text-[#10b981]">
                         CURRENT
                       </span>
                     )}
                   </div>
-                  <div className="font-mono-tech text-[11px] text-zinc-500">
+                  <div className="font-mono-tech text-[11px] text-white/50">
                     IP: {s.ip_address} · Active: {new Date(s.last_active_at).toLocaleString("vi-VN")}
                   </div>
                 </div>
                 {!s.is_current && (
-                  <button
-                    type="button"
-                    onClick={() => revokeSession(s.id)}
-                    className="text-red-300 hover:underline"
-                  >
+                  <button type="button" onClick={() => revokeSession(s.id)} className="text-red-300 hover:underline">
                     Thu hồi
                   </button>
                 )}
@@ -266,23 +329,21 @@ export default function PortalPage() {
       )}
 
       {tab === "settings" && user && (
-        <section className="mt-8 max-w-xl rounded-2xl border border-white/10 bg-[#101015] p-6 space-y-5">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-            <Settings className="h-4 w-4 text-amber-300" />
+        <section className="mt-8 max-w-xl space-y-5 border border-white/20 bg-[#050505] p-6">
+          <h2 className="flex items-center gap-2 font-eurostile text-sm font-semibold uppercase text-white">
+            <Settings className="h-4 w-4 text-[#10b981]" />
             Account Preferences
           </h2>
           <div>
-            <label className="mb-2 block text-xs text-zinc-400">Ngôn ngữ giao diện</label>
+            <label className="mb-2 block font-mono-tech text-[11px] uppercase text-white/55">Ngôn ngữ</label>
             <div className="flex gap-2">
               {(["vi", "en"] as const).map((l) => (
                 <button
                   key={l}
                   type="button"
                   onClick={() => savePrefs({ preferred_lang: l })}
-                  className={`rounded-lg border px-4 py-2 text-xs font-semibold uppercase ${
-                    user.preferred_lang === l
-                      ? "border-amber-300 bg-amber-400/15 text-amber-200"
-                      : "border-white/10 text-zinc-400"
+                  className={`border px-4 py-2 font-mono-tech text-xs font-semibold uppercase ${
+                    user.preferred_lang === l ? "border-white bg-white text-black" : "border-white/20 text-white/65"
                   }`}
                 >
                   {l === "vi" ? "Tiếng Việt" : "English"}
@@ -291,17 +352,15 @@ export default function PortalPage() {
             </div>
           </div>
           <div>
-            <label className="mb-2 block text-xs text-zinc-400">Chế độ Studio Workspace</label>
+            <label className="mb-2 block font-mono-tech text-[11px] uppercase text-white/55">Studio Workspace</label>
             <div className="flex gap-2">
               {(["personal", "team"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => savePrefs({ workspace_mode: m })}
-                  className={`rounded-lg border px-4 py-2 text-xs font-semibold uppercase ${
-                    user.workspace_mode === m
-                      ? "border-amber-300 bg-amber-400/15 text-amber-200"
-                      : "border-white/10 text-zinc-400"
+                  className={`border px-4 py-2 font-mono-tech text-xs font-semibold uppercase ${
+                    user.workspace_mode === m ? "border-white bg-white text-black" : "border-white/20 text-white/65"
                   }`}
                 >
                   {m}
@@ -309,7 +368,7 @@ export default function PortalPage() {
               ))}
             </div>
           </div>
-          {saveMsg && <p className="text-xs text-emerald-300">{saveMsg}</p>}
+          {saveMsg && <p className="font-mono-tech text-xs text-[#10b981]">{saveMsg}</p>}
         </section>
       )}
     </div>

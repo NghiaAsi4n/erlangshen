@@ -2,37 +2,87 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Upload, X } from "lucide-react";
+import type { FeedbackScope, FeedbackSeverity } from "@erlangshen/contracts";
 import { api } from "@/lib/api";
 
 export function Footer() {
   const [open, setOpen] = useState(false);
+  const [category, setCategory] = useState<"bug" | "feature" | "general">("bug");
+  const [scope, setScope] = useState<FeedbackScope>("desktop");
+  const [severity, setSeverity] = useState<FeedbackSeverity>("medium");
+  const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [attachmentName, setAttachmentName] = useState<string | null>(null);
+  const [attachmentDataUrl, setAttachmentDataUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setStatus("Ảnh đính kèm phải nhỏ hơn 2 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAttachmentName(file.name);
+      setAttachmentDataUrl(typeof reader.result === "string" ? reader.result : null);
+    };
+    reader.readAsDataURL(file);
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setStatus(null);
+    setSending(true);
     try {
-      await api.submitFeedback({ category: "general", subject, message });
-      setStatus("Đã gửi phản hồi thành công.");
+      await api.submitFeedback({
+        category,
+        scope,
+        severity,
+        email: email.trim() || undefined,
+        subject,
+        message,
+        attachment_name: attachmentName ?? undefined,
+        attachment_data_url: attachmentDataUrl ?? undefined,
+      });
+      setStatus("Đã ghi nhận phản hồi thành công. Cảm ơn bạn!");
       setSubject("");
       setMessage("");
+      setAttachmentName(null);
+      setAttachmentDataUrl(null);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Không thể gửi phản hồi.");
+    } finally {
+      setSending(false);
     }
   }
 
   return (
     <footer className="border-t border-white/20 bg-black py-16 text-sm text-white/60">
-      <div className="mx-auto grid max-w-7xl gap-10 px-6 md:grid-cols-5 md:px-12">
-        <div className="space-y-3 md:col-span-2">
-          <div className="font-eurostile-extended text-base font-bold tracking-[0.24em] text-white">
-            ERLANG SHEN
-          </div>
+      <div className="mx-auto grid max-w-7xl gap-10 px-6 md:grid-cols-6 md:px-12">
+        <div className="space-y-4 md:col-span-2">
+          <Link href="/" className="inline-flex items-center gap-2.5 text-white">
+            <svg viewBox="0 0 250 200" className="h-4 w-auto fill-current" aria-hidden="true">
+              <polygon points="105,0 212,0 92,112 0,112" />
+              <polygon points="158,88 250,88 145,200 38,200" />
+            </svg>
+            <span className="font-eurostile-extended text-base font-bold tracking-[0.24em]">
+              ERLANG SHEN
+            </span>
+          </Link>
           <p className="max-w-xs text-xs leading-relaxed text-white/55">
-            From Video to Story, Powered by AI. Local-first film ingestion, scene breakdown, scripting and narration studio.
+            From Video to Story, Powered by AI. Local-first film ingestion, scene breakdown, scripting and neural narration studio.
           </p>
+          <div className="flex flex-wrap gap-3 pt-1 font-mono-tech text-[11px] uppercase text-white/45">
+            <a href="https://x.com/" target="_blank" rel="noreferrer" className="hover:text-white">X</a>
+            <a href="https://github.com/NghiaAsi4n/erlangshen" target="_blank" rel="noreferrer" className="hover:text-white">GitHub</a>
+            <a href="https://youtube.com/" target="_blank" rel="noreferrer" className="hover:text-white">YouTube</a>
+            <a href="https://discord.com/" target="_blank" rel="noreferrer" className="hover:text-white">Discord</a>
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -42,7 +92,20 @@ export function Footer() {
           <ul className="space-y-2 text-xs">
             <li><Link href="/download" className="hover:text-white">Download</Link></li>
             <li><Link href="/pricing" className="hover:text-white">Pricing</Link></li>
+            <li><Link href="/analyse" className="hover:text-white">Analyse</Link></li>
+            <li><Link href="/project" className="hover:text-white">Projects</Link></li>
             <li><Link href="/portal" className="hover:text-white">Portal</Link></li>
+          </ul>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="font-eurostile text-[11px] font-semibold uppercase tracking-[0.2em] text-white">
+            Company
+          </div>
+          <ul className="space-y-2 text-xs">
+            <li><Link href="/about" className="hover:text-white">About</Link></li>
+            <li><Link href="/brand" className="hover:text-white">Brand</Link></li>
+            <li><Link href="/contact" className="hover:text-white">Contact</Link></li>
           </ul>
         </div>
 
@@ -52,7 +115,8 @@ export function Footer() {
           </div>
           <ul className="space-y-2 text-xs">
             <li><Link href="/support" className="hover:text-white">Support</Link></li>
-            <li><Link href="/updates" className="hover:text-white">Changelog</Link></li>
+            <li><Link href="/community" className="hover:text-white">Community</Link></li>
+            <li><Link href="/developers" className="hover:text-white">Developers</Link></li>
             <li>
               <button
                 type="button"
@@ -65,40 +129,103 @@ export function Footer() {
           </ul>
         </div>
 
-        <div className="space-y-2.5 text-xs">
+        <div className="space-y-2.5">
           <div className="font-eurostile text-[11px] font-semibold uppercase tracking-[0.2em] text-white">
-            Account
+            Policies &amp; Updates
           </div>
-          <ul className="space-y-2">
-            <li><Link href="/login" className="hover:text-white">Sign in</Link></li>
-            <li><Link href="/register" className="hover:text-white">Register</Link></li>
-            <li><Link href="/desktop-auth" className="hover:text-white">Desktop Pairing</Link></li>
+          <ul className="space-y-2 text-xs">
+            <li><Link href="/safety" className="hover:text-white">Safety</Link></li>
+            <li><Link href="/privacy" className="hover:text-white">Privacy</Link></li>
+            <li><Link href="/terms" className="hover:text-white">Terms</Link></li>
+            <li><Link href="/updates" className="hover:text-white">Changelog</Link></li>
+            <li><Link href="/roadmap" className="hover:text-white">Roadmap</Link></li>
           </ul>
         </div>
       </div>
 
-      <div className="mx-auto mt-12 flex max-w-7xl flex-wrap items-center justify-between gap-4 border-t border-white/15 px-6 pt-6 text-[11px] text-white/45 md:px-12">
-        <span>Powered by Artificial Intelligence · Local-First Desktop Architecture</span>
+      <div className="mx-auto mt-12 flex max-w-7xl flex-wrap items-center justify-between gap-4 border-t border-white/15 px-6 pt-6 font-mono-tech text-[11px] text-white/45 md:px-12">
+        <span>Local-First Desktop Architecture · v0.1.0 · Zero Unauthorized Training</span>
         <span>© 2026 ERLANG SHEN. All rights reserved.</span>
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-md border border-white/25 bg-black p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-eurostile text-sm font-bold uppercase tracking-[0.15em] text-white">
-                Báo lỗi &amp; Góp ý
-              </h3>
-              <button type="button" onClick={() => setOpen(false)} className="text-xs text-white/60 hover:text-white">
-                Đóng
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+          <div className="w-full max-w-lg border border-white/25 bg-[#050505] p-6">
+            <div className="mb-4 flex items-center justify-between border-b border-white/15 pb-3">
+              <div>
+                <p className="font-mono-tech text-[10px] uppercase tracking-[0.25em] text-[#10b981]">
+                  FEEDBACK // ISSUE TRACKER
+                </p>
+                <h3 className="mt-1 font-eurostile text-sm font-bold uppercase tracking-[0.15em] text-white">
+                  Báo lỗi &amp; Đề xuất cải thiện
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setOpen(false)}
+                className="border border-white/15 p-1.5 text-white/65 hover:border-white hover:text-white"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={onSubmit} className="space-y-3">
+
+            <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                {(["bug", "feature", "general"] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className={`border py-2 font-mono-tech text-[10px] uppercase tracking-wider transition ${
+                      category === cat
+                        ? "border-white bg-white text-black font-bold"
+                        : "border-white/20 text-white/65 hover:border-white/50"
+                    }`}
+                  >
+                    {cat === "bug" ? "Báo lỗi" : cat === "feature" ? "Cải thiện" : "Góp ý chung"}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/50">
+                    Phạm vi
+                  </label>
+                  <select
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value as FeedbackScope)}
+                    className="w-full border border-white/20 bg-black px-3 py-2 text-white outline-none focus:border-white"
+                  >
+                    <option value="web">Web Portal</option>
+                    <option value="desktop">Desktop App</option>
+                    <option value="ai">AI &amp; Kịch bản</option>
+                    <option value="billing">Thanh toán QR</option>
+                    <option value="other">Khác</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/50">
+                    Mức độ
+                  </label>
+                  <select
+                    value={severity}
+                    onChange={(e) => setSeverity(e.target.value as FeedbackSeverity)}
+                    className="w-full border border-white/20 bg-black px-3 py-2 text-white outline-none focus:border-white"
+                  >
+                    <option value="low">Nhẹ</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="high">Nghiêm trọng</option>
+                  </select>
+                </div>
+              </div>
+
               <input
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="Tiêu đề"
+                placeholder="VD: Không chuyển được gói sau khi thanh toán QR"
                 className="w-full border border-white/20 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white"
               />
               <textarea
@@ -106,15 +233,35 @@ export function Footer() {
                 rows={4}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Mô tả chi tiết lỗi hoặc đề xuất..."
+                placeholder="Mô tả bước tái hiện lỗi hoặc đề xuất cải tiến chi tiết..."
                 className="w-full border border-white/20 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white"
               />
-              {status && <p className="text-xs text-white">{status}</p>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email liên hệ (tùy chọn)"
+                  className="w-full border border-white/20 bg-black px-3 py-2 text-white outline-none focus:border-white"
+                />
+                <label className="flex cursor-pointer items-center justify-center gap-2 border border-dashed border-white/25 px-3 py-2 text-white/65 hover:border-white hover:text-white">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span className="truncate">{attachmentName ?? "Đính kèm ảnh (≤2MB)"}</span>
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onFileChange} className="hidden" />
+                </label>
+              </div>
+
+              {status && (
+                <p className="border border-[#10b981]/30 bg-[#10b981]/10 px-3 py-2 font-mono-tech text-[11px] text-[#10b981]">
+                  {status}
+                </p>
+              )}
               <button
                 type="submit"
-                className="w-full border border-white bg-white py-2 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200"
+                disabled={sending}
+                className="w-full border border-white bg-white py-2.5 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200 disabled:opacity-40"
               >
-                Gửi phản hồi
+                {sending ? "Đang gửi..." : "Gửi phản hồi"}
               </button>
             </form>
           </div>

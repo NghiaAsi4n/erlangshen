@@ -13,11 +13,40 @@ import {
 } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
-import type { ArtifactTab, ChatMessage, StudioProject } from "./types";
+import type {
+  ArtifactTab,
+  ChatMessage,
+  EngineCapabilities,
+  ExportSettings,
+  PresetOption,
+  ProjectChat,
+  SceneItem,
+  StudioProject,
+  VoiceOption,
+} from "./types";
 
 const API_BASE = "http://localhost:8080/api/v1";
 const WEB_BASE = "http://localhost:3000";
 const LOCAL_ENGINE = "http://127.0.0.1:18920";
+const PROJECTS_STORAGE_KEY = "erlangshen_desktop_projects_v1";
+const TOKEN_STORAGE_KEY = "erlangshen_desktop_token";
+const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
+
+const DEFAULT_VOICES: VoiceOption[] = [
+  { id: "hn_male_phuthang_news_48k-fhg", name: "Vbee — Phú Thăng (Hà Nội · Nam)", lang: "vi", provider: "vbee" },
+  { id: "sg_female_thaotrinh_dialog_48k-fhg", name: "Vbee — Thảo Trinh (Sài Gòn · Nữ)", lang: "vi", provider: "vbee" },
+  { id: "hn_female_maiphuong_vdts_48k-fhg", name: "Vbee — Mai Phương (Kể chuyện)", lang: "vi", provider: "vbee" },
+  { id: "vi-VN-NamMinhNeural", name: "Edge-TTS — Nam Minh (Tiếng Việt · Nam)", lang: "vi", provider: "edge-tts" },
+  { id: "vi-VN-HoaiMyNeural", name: "Edge-TTS — Hoài My (Tiếng Việt · Nữ)", lang: "vi", provider: "edge-tts" },
+  { id: "en-US-ChristopherNeural", name: "Edge-TTS — Christopher (Cinematic EN)", lang: "en", provider: "edge-tts" },
+];
+
+const DEFAULT_EXPORT: ExportSettings = {
+  resolution: "1080p",
+  audioDucking: true,
+  narrationVolume: 1.0,
+  outputPath: "erlang_shen_final.mp4",
+};
 
 const INITIAL_PROJECTS: StudioProject[] = [
   {
@@ -31,6 +60,7 @@ const INITIAL_PROJECTS: StudioProject[] = [
         title: "Tóm tắt 90s phong cách điện ảnh",
         updatedAt: "Vừa xong",
         videoPath: "D:/Footage/erlang_raw.mp4",
+        youtubeUrl: "",
         messages: [],
         scenes: [
           { index: 1, start_ms: 0, end_ms: 11500, summary: "Wide establishing shot across misty cliffs", selected: true },
@@ -38,6 +68,10 @@ const INITIAL_PROJECTS: StudioProject[] = [
           { index: 3, start_ms: 26400, end_ms: 42000, summary: "Final crescendo & title reveal", selected: true },
         ],
         scriptText: "",
+        tone: "cinematic",
+        language: "vi",
+        targetDurationSec: 90,
+        exportSettings: { ...DEFAULT_EXPORT, outputPath: "prj_01_final.mp4" },
       },
     ],
   },
@@ -52,18 +86,34 @@ const INITIAL_PROJECTS: StudioProject[] = [
         title: "Rough cut narration draft",
         updatedAt: "Hôm qua",
         videoPath: "//nas/films/ep04.mov",
+        youtubeUrl: "",
         messages: [],
         scenes: [],
         scriptText: "",
+        tone: "documentary",
+        language: "vi",
+        targetDurationSec: 120,
+        exportSettings: { ...DEFAULT_EXPORT, outputPath: "prj_02_final.mp4" },
       },
     ],
   },
 ];
 
+function loadInitialProjects(): StudioProject[] {
+  try {
+    const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
+    if (!raw) return INITIAL_PROJECTS;
+    const parsed = JSON.parse(raw) as StudioProject[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_PROJECTS;
+  } catch {
+    return INITIAL_PROJECTS;
+  }
+}
+
 export function App() {
-  const [projects, setProjects] = useState<StudioProject[]>(INITIAL_PROJECTS);
-  const [activeProjectId, setActiveProjectId] = useState("prj_01");
-  const [activeChatId, setActiveChatId] = useState<string | null>("chat_01");
+  const [projects, setProjects] = useState<StudioProject[]>(loadInitialProjects);
+  const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => loadInitialProjects()[0].chats[0]?.id ?? null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactTab, setArtifactTab] = useState<ArtifactTab>("scenes");
@@ -71,37 +121,107 @@ export function App() {
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState("gemini-4-hydrogen");
   const [sending, setSending] = useState(false);
+  const [sceneThreshold, setSceneThreshold] = useState(0.3);
 
-  const [engineOnline, setEngineOnline] = useState(false);
-  const [ffmpegReady, setFfmpegReady] = useState(false);
+  const [engine, setEngine] = useState<EngineCapabilities>({
+    online: false,
+    ffmpegAvailable: false,
+    ffprobeAvailable: false,
+    ytDlpAvailable: false,
+    whisperAvailable: false,
+    recommendedEncoder: "libx264",
+    hwEncoders: [],
+  });
+
   const [hwid, setHwid] = useState("win64-local-dev-hwid");
-  const [userLabel, setUserLabel] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [userLabel, setUserLabel] = useState<string | null>(() => localStorage.getItem(USER_STORAGE_KEY));
+  const [userPlan, setUserPlan] = useState<string | null>(null);
+  const [quotaLabel, setQuotaLabel] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [offlineBanner, setOfflineBanner] = useState<string | null>(null);
 
+  const [voices, setVoices] = useState<VoiceOption[]>(DEFAULT_VOICES);
+  const [presets, setPresets] = useState<PresetOption[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState("");
   const [voiceId, setVoiceId] = useState("hn_male_phuthang_news_48k-fhg");
+  const [voiceProvider, setVoiceProvider] = useState<"vbee" | "edge-tts">("vbee");
+  const [voiceSpeed, setVoiceSpeed] = useState(1.0);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [voiceAudioUrl, setVoiceAudioUrl] = useState<string | null>(null);
+
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+
+  const [undoStack, setUndoStack] = useState<Array<{ scenes: SceneItem[]; scriptText: string }>>([]);
+  const [redoStack, setRedoStack] = useState<Array<{ scenes: SceneItem[]; scriptText: string }>>([]);
 
   const endRef = useRef<HTMLDivElement>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const activeChat = activeProject.chats.find((c) => c.id === activeChatId) ?? activeProject.chats[0];
 
+  // Persist projects to localStorage & Tauri disk
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+    } catch {
+      // ignore storage quota errors
+    }
+    import("@tauri-apps/api/core")
+      .then(({ invoke }) =>
+        invoke("save_local_project", {
+          id: activeProject.id,
+          payloadJson: JSON.stringify(activeProject, null, 2),
+        }),
+      )
+      .catch(() => {});
+  }, [projects, activeProject]);
+
   async function probeEngine() {
     try {
       const r = await fetch(`${LOCAL_ENGINE}/health`, { signal: AbortSignal.timeout(1500) });
       if (r.ok) {
-        const data = (await r.json()) as { ffmpeg_available?: boolean };
-        setEngineOnline(true);
-        setFfmpegReady(Boolean(data.ffmpeg_available));
+        const data = (await r.json()) as {
+          ffmpeg_available?: boolean;
+          ffprobe_available?: boolean;
+          yt_dlp_available?: boolean;
+          whisper_available?: boolean;
+          recommended_encoder?: string;
+          hw_encoders?: string[];
+        };
+        setEngine({
+          online: true,
+          ffmpegAvailable: Boolean(data.ffmpeg_available),
+          ffprobeAvailable: Boolean(data.ffprobe_available),
+          ytDlpAvailable: Boolean(data.yt_dlp_available),
+          whisperAvailable: Boolean(data.whisper_available),
+          recommendedEncoder: data.recommended_encoder ?? "libx264",
+          hwEncoders: data.hw_encoders ?? [],
+        });
         return;
       }
     } catch {
       // ignore
     }
-    setEngineOnline(false);
-    setFfmpegReady(false);
+    setEngine((prev) => ({ ...prev, online: false }));
+  }
+
+  async function fetchEntitlements(token: string) {
+    try {
+      const res = await fetch(`${API_BASE}/auth/entitlements`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        plan: string;
+        quota: { remaining: number; limit: number };
+      };
+      setUserPlan(data.plan);
+      setQuotaLabel(`${data.quota.remaining.toLocaleString("vi-VN")} / ${data.quota.limit.toLocaleString("vi-VN")} credits`);
+    } catch {
+      // ignore offline
+    }
   }
 
   useEffect(() => {
@@ -113,14 +233,68 @@ export function App() {
         if (id) setHwid(id);
       })
       .catch(() => {});
+
+    fetch(`${API_BASE}/ai/voices`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { items?: VoiceOption[] } | null) => {
+        if (d?.items?.length) setVoices(d.items);
+      })
+      .catch(() => {});
+
+    fetch(`${API_BASE}/ai/presets`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { items?: PresetOption[] } | null) => {
+        if (d?.items?.length) setPresets(d.items);
+      })
+      .catch(() => {});
+
+    if (accessToken) {
+      fetchEntitlements(accessToken);
+    }
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeChat?.messages.length]);
 
-  function updateActiveChat(updater: (chat: typeof activeChat) => typeof activeChat) {
+  // Keyboard shortcuts for Undo / Redo
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  function pushUndoSnapshot() {
+    setUndoStack((prev) => [...prev.slice(-19), { scenes: activeChat.scenes, scriptText: activeChat.scriptText }]);
+    setRedoStack([]);
+  }
+
+  function handleUndo() {
+    if (undoStack.length === 0) return;
+    const snap = undoStack[undoStack.length - 1];
+    setRedoStack((prev) => [...prev, { scenes: activeChat.scenes, scriptText: activeChat.scriptText }]);
+    setUndoStack((prev) => prev.slice(0, -1));
+    updateActiveChat((c) => ({ ...c, scenes: snap.scenes, scriptText: snap.scriptText }));
+  }
+
+  function handleRedo() {
+    if (redoStack.length === 0) return;
+    const snap = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [...prev, { scenes: activeChat.scenes, scriptText: activeChat.scriptText }]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    updateActiveChat((c) => ({ ...c, scenes: snap.scenes, scriptText: snap.scriptText }));
+  }
+
+  function updateActiveChat(updater: (chat: ProjectChat) => ProjectChat) {
     setProjects((prev) =>
       prev.map((p) =>
         p.id === activeProject.id
@@ -137,6 +311,8 @@ export function App() {
     const targetProject = projects.find((p) => p.id === projectId);
     setActiveProjectId(projectId);
     setActiveChatId(chatId);
+    setUndoStack([]);
+    setRedoStack([]);
     if (targetProject && !targetProject.online) {
       setOfflineBanner(
         `Máy chủ "${targetProject.serverLabel}" của dự án "${targetProject.name}" đang Offline. Bạn vẫn có thể xem lại lịch sử nhưng không thể chạy Local Engine trên dự án này.`,
@@ -148,21 +324,180 @@ export function App() {
 
   function handleNewChat() {
     const newId = `chat_${Date.now()}`;
-    const newChat = {
+    const newChat: ProjectChat = {
       id: newId,
       title: "Phiên dựng phim mới",
       updatedAt: "Vừa xong",
-      videoPath: "D:/Footage/new_film.mp4",
+      videoPath: activeChat.videoPath || "D:/Footage/new_film.mp4",
+      youtubeUrl: "",
       messages: [],
       scenes: activeChat.scenes,
       scriptText: "",
+      tone: "cinematic",
+      language: "vi",
+      targetDurationSec: 90,
+      exportSettings: { ...DEFAULT_EXPORT, outputPath: `${activeProject.id}_${Date.now()}.mp4` },
     };
     setProjects((prev) =>
-      prev.map((p) => (p.id === "prj_01" ? { ...p, chats: [newChat, ...p.chats] } : p)),
+      prev.map((p) => (p.id === activeProject.id ? { ...p, chats: [newChat, ...p.chats] } : p)),
     );
-    setActiveProjectId("prj_01");
     setActiveChatId(newId);
     setOfflineBanner(null);
+  }
+
+  function handleNewProject() {
+    const pid = `prj_${Date.now().toString(36)}`;
+    const cid = `chat_${Date.now().toString(36)}`;
+    const created: StudioProject = {
+      id: pid,
+      name: `Studio Project ${projects.length + 1}`,
+      serverLabel: "Local Workstation",
+      online: true,
+      chats: [
+        {
+          id: cid,
+          title: "Phiên khởi tạo mới",
+          updatedAt: "Vừa xong",
+          videoPath: "",
+          youtubeUrl: "",
+          messages: [],
+          scenes: [],
+          scriptText: "",
+          tone: "cinematic",
+          language: "vi",
+          targetDurationSec: 90,
+          exportSettings: { ...DEFAULT_EXPORT, outputPath: `${pid}_final.mp4` },
+        },
+      ],
+    };
+    setProjects((prev) => [created, ...prev]);
+    setActiveProjectId(pid);
+    setActiveChatId(cid);
+    setOfflineBanner(null);
+  }
+
+  function handleDeleteProject(projectId: string) {
+    if (projects.length <= 1) return;
+    const remaining = projects.filter((p) => p.id !== projectId);
+    setProjects(remaining);
+    if (activeProjectId === projectId) {
+      setActiveProjectId(remaining[0].id);
+      setActiveChatId(remaining[0].chats[0]?.id ?? null);
+    }
+    import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("delete_local_project", { id: projectId }))
+      .catch(() => {});
+  }
+
+  function handleExportEsproj() {
+    const manifest = {
+      schema_version: "1.0.0",
+      id: activeProject.id,
+      title: activeProject.name,
+      server_label: activeProject.serverLabel,
+      video_path: activeChat.videoPath,
+      youtube_url: activeChat.youtubeUrl || null,
+      scenes: activeChat.scenes,
+      script_text: activeChat.scriptText,
+      voice: { provider: voiceProvider, voice_id: voiceId, speed: voiceSpeed },
+      export_settings: activeChat.exportSettings ?? DEFAULT_EXPORT,
+      updated_at: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeProject.id}.esproj`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleImportEsproj(jsonText: string) {
+    try {
+      const m = JSON.parse(jsonText) as {
+        id?: string;
+        title?: string;
+        video_path?: string;
+        youtube_url?: string;
+        scenes?: SceneItem[];
+        script_text?: string;
+      };
+      const pid = m.id || `prj_imp_${Date.now().toString(36)}`;
+      const cid = `chat_imp_${Date.now().toString(36)}`;
+      const imported: StudioProject = {
+        id: pid,
+        name: m.title || "Imported .esproj",
+        serverLabel: "Local Workstation",
+        online: true,
+        chats: [
+          {
+            id: cid,
+            title: "Imported timeline",
+            updatedAt: "Vừa nhập",
+            videoPath: m.video_path ?? "",
+            youtubeUrl: m.youtube_url ?? "",
+            messages: [],
+            scenes: Array.isArray(m.scenes) ? m.scenes : [],
+            scriptText: m.script_text ?? "",
+            tone: "cinematic",
+            language: "vi",
+            targetDurationSec: 90,
+            exportSettings: { ...DEFAULT_EXPORT, outputPath: `${pid}_final.mp4` },
+          },
+        ],
+      };
+      setProjects((prev) => [imported, ...prev]);
+      setActiveProjectId(pid);
+      setActiveChatId(cid);
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  async function pickVideoFile() {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const picked = await invoke<string | null>("pick_video_file");
+      if (picked) {
+        updateActiveChat((c) => ({ ...c, videoPath: picked }));
+      }
+    } catch {
+      // Browser preview fallback: focus input
+    }
+  }
+
+  async function ingestYoutube() {
+    const url = (activeChat.youtubeUrl ?? "").trim();
+    if (!url || !engine.online) return;
+    const res = await fetch(`${LOCAL_ENGINE}/projects/ingest/youtube`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, download: false }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        title?: string;
+        duration_ms?: number;
+        chapters?: Array<{ start_time: number; end_time: number; title: string }>;
+      };
+      pushUndoSnapshot();
+      const chapters = data.chapters ?? [];
+      const scenes: SceneItem[] = chapters.length
+        ? chapters.map((ch, idx) => ({
+            index: idx + 1,
+            start_ms: Math.round(ch.start_time * 1000),
+            end_ms: Math.round(ch.end_time * 1000),
+            summary: ch.title,
+            selected: true,
+          }))
+        : activeChat.scenes;
+      updateActiveChat((c) => ({
+        ...c,
+        title: data.title ? data.title.slice(0, 38) : c.title,
+        durationMs: data.duration_ms,
+        scenes,
+      }));
+    }
   }
 
   async function startDesktopLogin() {
@@ -196,6 +531,8 @@ export function App() {
           user?: { email: string; display_name?: string };
         };
         if (st.status === "authorized" && st.access_token) {
+          localStorage.setItem(TOKEN_STORAGE_KEY, st.access_token);
+          setAccessToken(st.access_token);
           await fetch(`${API_BASE}/auth/devices/register`, {
             method: "POST",
             headers: {
@@ -210,8 +547,11 @@ export function App() {
               app_version: "v0.1.0",
             }),
           }).catch(() => {});
-          setUserLabel(st.user?.display_name || st.user?.email || "Authenticated");
+          const label = st.user?.display_name || st.user?.email || "Authenticated";
+          localStorage.setItem(USER_STORAGE_KEY, label);
+          setUserLabel(label);
           setAuthStatus("Licensed · Active");
+          await fetchEntitlements(st.access_token);
           return;
         }
         if (st.status === "denied" || st.status === "expired") {
@@ -225,78 +565,151 @@ export function App() {
   }
 
   async function runSceneBreakdown() {
-    if (!engineOnline) return;
+    if (!engine.online) return;
     const res = await fetch(`${LOCAL_ENGINE}/projects/${activeProject.id}/scenes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_path: activeChat.videoPath, threshold: 0.3 }),
+      body: JSON.stringify({ video_path: activeChat.videoPath, threshold: sceneThreshold }),
     });
     if (res.ok) {
       const data = (await res.json()) as {
         scenes: Array<{ index: number; start_ms: number; end_ms: number; summary: string }>;
       };
+      pushUndoSnapshot();
       updateActiveChat((c) => ({ ...c, scenes: data.scenes.map((s) => ({ ...s, selected: true })) }));
     }
   }
 
   async function generateScript(customPrompt = "") {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     const res = await fetch(`${API_BASE}/ai/script/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         project_title: activeProject.name,
-        language: "vi",
-        tone: "cinematic",
+        language: activeChat.language ?? "vi",
+        tone: activeChat.tone ?? "cinematic",
+        target_duration_sec: activeChat.targetDurationSec ?? 90,
+        preset_id: selectedPresetId || undefined,
         scenes: activeChat.scenes.filter((s) => s.selected),
         custom_prompt: customPrompt,
       }),
     });
     if (!res.ok) throw new Error("Không thể kết nối AI Gateway (:8080)");
-    const data = (await res.json()) as { full_script: string; lines: unknown[]; credits_used: number };
+    const data = (await res.json()) as {
+      full_script: string;
+      lines: unknown[];
+      credits_used: number;
+      provider?: string;
+    };
+    pushUndoSnapshot();
     updateActiveChat((c) => ({ ...c, scriptText: data.full_script }));
+    if (accessToken) fetchEntitlements(accessToken);
     return data;
   }
 
   async function synthesizeVoice() {
     setVoiceStatus("Đang tạo giọng đọc...");
+    setVoiceAudioUrl(null);
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     const res = await fetch(`${API_BASE}/ai/voice/synthesize`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         text: activeChat.scriptText || "Erlang Shen Studio narration preview.",
-        provider: "vbee",
+        provider: voiceProvider,
         voice_id: voiceId,
+        speed: voiceSpeed,
       }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { estimated_duration_ms: number; mode: string };
+      const data = (await res.json()) as {
+        estimated_duration_ms: number;
+        mode: string;
+        audio_data_url?: string | null;
+        audio_url?: string | null;
+      };
       setVoiceStatus(`Sẵn sàng (${(data.estimated_duration_ms / 1000).toFixed(1)}s · ${data.mode})`);
+      if (data.audio_data_url) setVoiceAudioUrl(data.audio_data_url);
+      else if (data.audio_url) setVoiceAudioUrl(data.audio_url);
+      if (accessToken) fetchEntitlements(accessToken);
     } else {
-      setVoiceStatus("Không thể gọi AI Gateway");
+      const err = await res.json().catch(() => ({}));
+      setVoiceStatus((err as { detail?: string }).detail ?? "Không thể gọi AI Gateway");
     }
   }
 
   async function exportVideo() {
-    if (!engineOnline) {
+    if (!engine.online) {
       setExportStatus("Local Engine đang Offline.");
       return;
     }
-    setExportStatus("Đang gửi lệnh render FFmpeg...");
+    const cfg = activeChat.exportSettings ?? DEFAULT_EXPORT;
+    setExportProgress(0);
+    setExportStatus("Đang khởi tạo FFmpeg render job...");
     const res = await fetch(`${LOCAL_ENGINE}/projects/${activeProject.id}/export`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         source_path: activeChat.videoPath,
-        output_path: `${activeProject.id}_final.mp4`,
+        output_path: cfg.outputPath || `${activeProject.id}_final.mp4`,
+        resolution: cfg.resolution,
+        audio_ducking: cfg.audioDucking,
+        narration_volume: cfg.narrationVolume,
+        async_job: true,
         clips: activeChat.scenes.filter((s) => s.selected).map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms })),
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    setExportStatus(
-      res.ok
-        ? `Hoàn tất: ${(data as { output_path?: string }).output_path}`
-        : (data as { detail?: string }).detail ?? "Export thất bại",
-    );
+    const data = (await res.json().catch(() => ({}))) as {
+      job_id?: string;
+      stream_url?: string;
+      detail?: string;
+    };
+    if (!res.ok || !data.job_id) {
+      setExportProgress(null);
+      setExportStatus(data.detail ?? "Export thất bại");
+      return;
+    }
+    const es = new EventSource(`${LOCAL_ENGINE}${data.stream_url ?? `/jobs/${data.job_id}/stream`}`);
+    es.onmessage = (ev) => {
+      try {
+        const job = JSON.parse(ev.data) as {
+          status: string;
+          progress_pct: number;
+          output_path?: string;
+          encoder?: string;
+          error?: string;
+        };
+        setExportProgress(job.progress_pct);
+        if (job.status === "completed") {
+          setExportStatus(`Hoàn tất (${job.encoder}): ${job.output_path}`);
+          es.close();
+        } else if (job.status === "failed") {
+          setExportStatus(`Lỗi FFmpeg: ${job.error ?? "unknown"}`);
+          es.close();
+        } else {
+          setExportStatus(`Đang render (${job.encoder})... ${job.progress_pct}%`);
+        }
+      } catch {
+        es.close();
+      }
+    };
+    es.onerror = () => {
+      es.close();
+    };
+  }
+
+  function moveScene(index: number, dir: -1 | 1) {
+    const arr = [...activeChat.scenes];
+    const pos = arr.findIndex((s) => s.index === index);
+    const target = pos + dir;
+    if (pos < 0 || target < 0 || target >= arr.length) return;
+    pushUndoSnapshot();
+    const [item] = arr.splice(pos, 1);
+    arr.splice(target, 0, item);
+    updateActiveChat((c) => ({ ...c, scenes: arr }));
   }
 
   async function handleSend(textOverride?: string) {
@@ -324,7 +737,7 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã hoàn tất phân tích phân cảnh cho **${activeProject.name}** (${activeChat.scenes.length} cảnh chính). Ngài có thể bấm vào thẻ Studio bên dưới để chọn hoặc bỏ bớt từng shot hình.`,
+          content: `Tôi đã hoàn tất phân tích phân cảnh cho **${activeProject.name}** (${activeChat.scenes.length} cảnh chính). Mở Studio Panel để chọn, sắp xếp hoặc chỉnh sửa từng shot hình.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
           artifactCard: { title: "Scene Breakdown", subtitle: `${activeChat.scenes.length} detected shots`, tab: "scenes" },
         };
@@ -336,7 +749,7 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã tổng hợp giọng đọc mẫu qua **Vbee TTS** (${voiceId}). Mở tab Voice trong Studio Panel để đổi giọng đọc hoặc điều chỉnh nhịp độ.`,
+          content: `Tôi đã gửi yêu cầu tổng hợp giọng đọc qua **${voiceProvider}** (${voiceId}). Mở tab Voice để nghe thử hoặc đổi tốc độ đọc.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
           artifactCard: { title: "Voiceover Synthesis", subtitle: voiceId, tab: "voice" },
         };
@@ -348,9 +761,9 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits. Ngài có thể mở Studio Panel để chỉnh sửa kịch bản, tạo giọng đọc Vbee hoặc xuất MP4.`,
+          content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits (${res.provider ?? model}).`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "AI Film Script", subtitle: `${res.lines.length} scenes · ${model}`, tab: "script" },
+          artifactCard: { title: "AI Film Script", subtitle: `${res.lines.length} scenes · ${res.provider ?? model}`, tab: "script" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("script");
@@ -385,12 +798,19 @@ export function App() {
           projects={projects}
           activeProjectId={activeProject.id}
           activeChatId={activeChat.id}
-          engineOnline={engineOnline}
+          engine={engine}
           userLabel={userLabel}
+          userPlan={userPlan}
+          quotaLabel={quotaLabel}
           authStatus={authStatus}
           hwid={hwid}
+          apiBase={API_BASE}
           onSelectChat={handleSelectChat}
           onNewChat={handleNewChat}
+          onNewProject={handleNewProject}
+          onDeleteProject={handleDeleteProject}
+          onExportEsproj={handleExportEsproj}
+          onImportEsproj={handleImportEsproj}
           onCollapse={() => setSidebarOpen(false)}
           onDesktopLogin={startDesktopLogin}
           onRefreshEngine={probeEngine}
@@ -399,7 +819,6 @@ export function App() {
 
       {/* Center Claude-style Chat Canvas */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Minimal Topbar */}
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-4">
           <div className="flex min-w-0 items-center gap-2">
             {!sidebarOpen && (
@@ -431,7 +850,6 @@ export function App() {
           </button>
         </header>
 
-        {/* Offline project notice */}
         {offlineBanner && (
           <div className="mx-6 mt-3 flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-200">
             <WifiOff className="h-4 w-4 shrink-0" />
@@ -439,7 +857,6 @@ export function App() {
           </div>
         )}
 
-        {/* Messages or Claude-style Welcome Screen */}
         <div className="flex-1 overflow-y-auto px-6">
           {isEmptyChat ? (
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center pb-12 text-center">
@@ -450,10 +867,9 @@ export function App() {
                 Hôm nay ngài muốn dựng thước phim nào?
               </h1>
               <p className="mt-2 max-w-md text-[13.5px] text-[#9c9a92]">
-                Local-first AI Director Studio · Đính kèm video nguồn, tách cảnh, viết kịch bản và lồng tiếng Vbee ngay tại đây.
+                Local-first AI Director Studio · Đính kèm video nguồn hoặc YouTube URL, tách cảnh, viết kịch bản và lồng tiếng Vbee ngay tại đây.
               </p>
 
-              {/* Centered Composer */}
               <div className="mt-8 w-full rounded-2xl border border-white/[0.11] bg-[#242320] p-3 shadow-2xl">
                 <textarea
                   rows={3}
@@ -468,7 +884,7 @@ export function App() {
                   placeholder="Mô tả phong cách tóm tắt, nhịp phim hoặc yêu cầu AI đạo diễn..."
                   className="w-full resize-none bg-transparent px-1 text-[14px] leading-relaxed text-[#f4f3ef] placeholder-[#7c7a73] outline-none"
                 />
-                <div className="mt-2 flex items-center justify-between pt-2 border-t border-white/[0.06]">
+                <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-2">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -476,7 +892,9 @@ export function App() {
                       className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] text-[#b4b2aa] hover:bg-white/[0.06] hover:text-white"
                     >
                       <Paperclip className="h-3.5 w-3.5" />
-                      <span className="max-w-[160px] truncate font-mono text-[11px]">{activeChat.videoPath}</span>
+                      <span className="max-w-[160px] truncate font-mono text-[11px]">
+                        {activeChat.videoPath || "Attach video"}
+                      </span>
                     </button>
                     <select
                       value={model}
@@ -498,7 +916,6 @@ export function App() {
                 </div>
               </div>
 
-              {/* Quick Action Chips */}
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {QUICK_CHIPS.map((chip) => {
                   const Icon = chip.icon;
@@ -535,7 +952,6 @@ export function App() {
                     )}
                     <div className="whitespace-pre-wrap">{m.content}</div>
 
-                    {/* Clickable Claude-style Artifact Card */}
                     {m.artifactCard && (
                       <button
                         type="button"
@@ -565,7 +981,6 @@ export function App() {
           )}
         </div>
 
-        {/* Bottom Sticky Composer when chat has messages */}
         {!isEmptyChat && (
           <div className="shrink-0 px-6 pb-5 pt-2">
             <div className="mx-auto max-w-3xl rounded-2xl border border-white/[0.1] bg-[#242320] p-2.5 shadow-xl">
@@ -597,32 +1012,99 @@ export function App() {
         )}
       </div>
 
-      {/* Right Split-View Studio Artifact Panel */}
       {artifactOpen && (
         <StudioArtifactPanel
           projectName={activeProject.name}
           videoPath={activeChat.videoPath}
+          youtubeUrl={activeChat.youtubeUrl ?? ""}
+          sceneThreshold={sceneThreshold}
           tab={artifactTab}
           scenes={activeChat.scenes}
           scriptText={activeChat.scriptText}
+          tone={activeChat.tone ?? "cinematic"}
+          language={activeChat.language ?? "vi"}
+          targetDurationSec={activeChat.targetDurationSec ?? 90}
+          presets={presets}
+          selectedPresetId={selectedPresetId}
+          voices={voices}
           voiceId={voiceId}
+          voiceProvider={voiceProvider}
+          voiceSpeed={voiceSpeed}
           voiceStatus={voiceStatus}
+          voiceAudioUrl={voiceAudioUrl}
+          exportSettings={activeChat.exportSettings ?? DEFAULT_EXPORT}
+          exportProgress={exportProgress}
           exportStatus={exportStatus}
-          ffmpegReady={ffmpegReady}
+          ffmpegReady={engine.ffmpegAvailable}
+          recommendedEncoder={engine.recommendedEncoder}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
           onChangeTab={setArtifactTab}
           onClose={() => setArtifactOpen(false)}
-          onToggleScene={(idx) =>
+          onChangeVideoPath={(val) => updateActiveChat((c) => ({ ...c, videoPath: val }))}
+          onPickVideoFile={pickVideoFile}
+          onChangeYoutubeUrl={(val) => updateActiveChat((c) => ({ ...c, youtubeUrl: val }))}
+          onIngestYoutube={() => { ingestYoutube().catch(() => {}); }}
+          onChangeThreshold={setSceneThreshold}
+          onToggleScene={(idx) => {
+            pushUndoSnapshot();
             updateActiveChat((c) => ({
               ...c,
               scenes: c.scenes.map((s) => (s.index === idx ? { ...s, selected: !s.selected } : s)),
+            }));
+          }}
+          onUpdateSceneSummary={(idx, summary) => {
+            updateActiveChat((c) => ({
+              ...c,
+              scenes: c.scenes.map((s) => (s.index === idx ? { ...s, summary } : s)),
+            }));
+          }}
+          onMoveScene={moveScene}
+          onAddScene={() => {
+            pushUndoSnapshot();
+            const lastEnd = activeChat.scenes.length ? activeChat.scenes[activeChat.scenes.length - 1].end_ms : 0;
+            const nextIdx = activeChat.scenes.reduce((m, s) => Math.max(m, s.index), 0) + 1;
+            updateActiveChat((c) => ({
+              ...c,
+              scenes: [
+                ...c.scenes,
+                { index: nextIdx, start_ms: lastEnd, end_ms: lastEnd + 8000, summary: "New custom scene", selected: true },
+              ],
+            }));
+          }}
+          onRemoveScene={(idx) => {
+            pushUndoSnapshot();
+            updateActiveChat((c) => ({ ...c, scenes: c.scenes.filter((s) => s.index !== idx) }));
+          }}
+          onDetectScenes={() => { runSceneBreakdown().catch(() => {}); }}
+          onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val }))}
+          onChangeTone={(val) => updateActiveChat((c) => ({ ...c, tone: val }))}
+          onChangeLanguage={(val) => updateActiveChat((c) => ({ ...c, language: val }))}
+          onChangeTargetDuration={(val) => updateActiveChat((c) => ({ ...c, targetDurationSec: val }))}
+          onChangePreset={(id) => {
+            setSelectedPresetId(id);
+            const p = presets.find((x) => x.id === id);
+            if (p) {
+              updateActiveChat((c) => ({ ...c, tone: p.tone }));
+              setVoiceSpeed(p.default_tempo);
+            }
+          }}
+          onGenerateScript={() => { generateScript().catch(() => {}); }}
+          onChangeVoiceId={(id, provider) => {
+            setVoiceId(id);
+            setVoiceProvider(provider);
+          }}
+          onChangeVoiceSpeed={setVoiceSpeed}
+          onSynthesizeVoice={() => { synthesizeVoice().catch(() => {}); }}
+          onChangeExportSettings={(patch) =>
+            updateActiveChat((c) => ({
+              ...c,
+              exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), ...patch },
             }))
           }
-          onDetectScenes={runSceneBreakdown}
-          onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val }))}
-          onGenerateScript={() => { generateScript().catch(() => {}); }}
-          onChangeVoiceId={setVoiceId}
-          onSynthesizeVoice={synthesizeVoice}
-          onExportVideo={exportVideo}
+          onExportVideo={() => { exportVideo().catch(() => {}); }}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
         />
       )}
     </div>

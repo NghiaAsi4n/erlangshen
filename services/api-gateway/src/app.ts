@@ -20,10 +20,16 @@ const DEFAULT_UPSTREAMS: GatewayUpstreams = {
 const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
 
 export function resolveUpstream(subPath: string, upstreams: GatewayUpstreams): string | null {
+  if (subPath.startsWith("/internal/")) {
+    return null;
+  }
   if (
     subPath.startsWith("/auth/devices") ||
     subPath.startsWith("/auth/subscription") ||
+    subPath.startsWith("/auth/entitlements") ||
+    subPath.startsWith("/auth/checkout") ||
     subPath.startsWith("/admin/devices") ||
+    subPath.startsWith("/admin/orders") ||
     subPath.startsWith("/admin/telemetry") ||
     /^\/admin\/users\/[^/]+\/subscription$/.test(subPath)
   ) {
@@ -42,6 +48,7 @@ export function resolveUpstream(subPath: string, upstreams: GatewayUpstreams): s
     subPath.startsWith("/feedback") ||
     subPath.startsWith("/admin/releases") ||
     subPath.startsWith("/admin/feedback") ||
+    subPath.startsWith("/admin/contacts") ||
     subPath.startsWith("/admin/system-config")
   ) {
     return upstreams.catalog;
@@ -98,16 +105,22 @@ export function createGatewayApp(upstreams: GatewayUpstreams = DEFAULT_UPSTREAMS
       return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
     }
     const headers = { Authorization: authHeader, "x-user-id": decoded.sub, "x-user-role": "admin" };
-    const [users, devices, activity, releases] = await Promise.all([
+    const [users, devices, activity, releases, orders, contacts] = await Promise.all([
       fetcher(`${upstreams.auth}/admin/users`, { headers }).then((r) => r.json()).catch(() => ({ total: 0 })),
       fetcher(`${upstreams.license}/admin/devices`, { headers }).then((r) => r.json()).catch(() => ({ items: [] })),
       fetcher(`${upstreams.license}/admin/telemetry/activity`, { headers }).then((r) => r.json()).catch(() => ({})),
       fetcher(`${upstreams.catalog}/admin/releases`, { headers }).then((r) => r.json()).catch(() => ({ items: [] })),
+      fetcher(`${upstreams.license}/admin/orders`, { headers }).then((r) => r.json()).catch(() => ({ items: [] })),
+      fetcher(`${upstreams.catalog}/admin/contacts`, { headers }).then((r) => r.json()).catch(() => ({ items: [] })),
     ]);
+    const orderItems = (orders as { items?: Array<{ status?: string }> }).items ?? [];
+    const contactItems = (contacts as { items?: Array<{ status?: string }> }).items ?? [];
     return c.json({
       total_users: (users as { total?: number }).total ?? 0,
       total_devices: ((devices as { items?: unknown[] }).items ?? []).length,
       total_releases: ((releases as { items?: unknown[] }).items ?? []).length,
+      orders_pending: orderItems.filter((o) => o.status === "pending").length,
+      contacts_open: contactItems.filter((x) => x.status === "open").length,
       telemetry: activity,
     });
   });

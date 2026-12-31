@@ -4,13 +4,22 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   PLAN_CATALOG,
+  PLAN_ENTITLEMENTS,
   type BillingCycle,
+  type CheckoutOrderRecord,
   type LicensedDevice,
+  type PaidPlanTier,
+  type PlanEntitlements,
   type PlanTier,
   type SubscriptionRecord,
 } from "@erlangshen/contracts";
 
 const JWT_SECRET = process.env.JWT_SECRET ?? "erlang_shen_super_secret_change_in_prod_2026";
+const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET ?? "erlang_shen_internal_dev_secret_2026";
+const VIETQR_BANK_BIN = process.env.VIETQR_BANK_BIN ?? "970422"; // MB Bank default bin
+const VIETQR_BANK_NAME = process.env.VIETQR_BANK_NAME ?? "MB Bank (VietQR)";
+const VIETQR_ACCOUNT_NO = process.env.VIETQR_ACCOUNT_NO ?? "0369000123456";
+const VIETQR_ACCOUNT_NAME = process.env.VIETQR_ACCOUNT_NAME ?? "ERLANG SHEN STUDIO";
 
 interface AuthContext {
   userId: string;
@@ -35,6 +44,7 @@ function extractAuth(c: { req: { header: (k: string) => string | undefined } }):
 export class LicenseStore {
   subscriptions = new Map<string, SubscriptionRecord>();
   devices = new Map<string, LicensedDevice>();
+  orders = new Map<string, CheckoutOrderRecord>();
   bannedHwids = new Set<string>();
   quotaEvents: Array<{ user_id: string; credits: number; action: string; created_at: string }> = [];
 
@@ -126,6 +136,54 @@ export class LicenseStore {
   listUserDevices(userId: string): LicensedDevice[] {
     return Array.from(this.devices.values()).filter((d) => d.user_id === userId);
   }
+
+  getEntitlements(userId: string): PlanEntitlements {
+    const sub = this.getOrCreateSub(userId);
+    return PLAN_ENTITLEMENTS[sub.plan];
+  }
+
+  createOrder(userId: string, plan: PaidPlanTier, billingCycle: BillingCycle): CheckoutOrderRecord {
+    const pricing = PLAN_CATALOG[plan];
+    const amountVnd = billingCycle === "annual" ? pricing.annualTotalPriceVnd : pricing.monthlyPriceVnd;
+    const id = `ord_${crypto.randomBytes(6).toString("hex")}`;
+    const transferCode = `ES${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 15 * 60_000);
+    const qrUrl =
+      `https://img.vietqr.io/image/${VIETQR_BANK_BIN}-${VIETQR_ACCOUNT_NO}-compact2.png` +
+      `?amount=${amountVnd}&addInfo=${encodeURIComponent(transferCode)}` +
+      `&accountName=${encodeURIComponent(VIETQR_ACCOUNT_NAME)}`;
+    const order: CheckoutOrderRecord = {
+      id,
+      user_id: userId,
+      plan,
+      billing_cycle: billingCycle,
+      amount_vnd: amountVnd,
+      transfer_code: transferCode,
+      bank_name: VIETQR_BANK_NAME,
+      bank_account_no: VIETQR_ACCOUNT_NO,
+      bank_account_name: VIETQR_ACCOUNT_NAME,
+      qr_url: qrUrl,
+      status: "pending",
+      created_at: now.toISOString(),
+      expires_at: expiresAt.toISOString(),
+      paid_at: null,
+    };
+    this.orders.set(order.id, order);
+    return order;
+  }
+
+  markOrderPaid(orderId: string): { order: CheckoutOrderRecord; subscription: SubscriptionRecord } | null {
+    const order = this.orders.get(orderId);
+    if (!order) return null;
+    if (order.status === "paid") {
+      return { order, subscription: this.getOrCreateSub(order.user_id) };
+    }
+    order.status = "paid";
+    order.paid_at = new Date().toISOString();
+    const subscription = this.setPlan(order.user_id, order.plan, order.billing_cycle);
+    return { order, subscription };
+  }
 }
 
 export function createLicenseApp(store = new LicenseStore()) {
@@ -141,11 +199,38 @@ export function createLicenseApp(store = new LicenseStore()) {
     }),
   );
 
-  // User subscription
+  // User subscription & entitlements
   app.get("/auth/subscription", (c) => {
     const auth = extractAuth(c);
     if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    return c.json({ subscription: store.getOrCreateSub(auth.userId), catalog: PLAN_CATALOG });
+    const subscription = store.getOrCreateSub(auth.userId);
+    return c.json({
+      subscription,
+      entitlements: PLAN_ENTITLEMENTS[subscription.plan],
+      catalog: PLAN_CATALOG,
+      entitlement_catalog: PLAN_ENTITLEMENTS,
+    });
+  });
+
+  app.get("/auth/entitlements", (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const sub = store.getOrCreateSub(auth.userId);
+    const activeDevices = store.listUserDevices(auth.userId).filter((d) => d.status === "active").length;
+    return c.json({
+      plan: sub.plan,
+      billing_cycle: sub.billing_cycle,
+      entitlements: PLAN_ENTITLEMENTS[sub.plan],
+      quota: {
+        used: sub.used_quota_credits,
+        limit: sub.monthly_quota_credits,
+        remaining: Math.max(0, sub.monthly_quota_credits - sub.used_quota_credits),
+      },
+      workstations: {
+        active: activeDevices,
+        limit: sub.max_workstations,
+      },
+    });
   });
 
   app.post("/auth/subscription", async (c) => {
@@ -158,8 +243,87 @@ export function createLicenseApp(store = new LicenseStore()) {
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid plan selection", code: "INVALID_INPUT" }, 400);
+    if (process.env.NODE_ENV === "production" && auth.role !== "admin" && body.data.plan !== "free") {
+      return c.json(
+        { error: "Use /auth/checkout/orders to upgrade in production", code: "CHECKOUT_REQUIRED" },
+        402,
+      );
+    }
     const sub = store.setPlan(auth.userId, body.data.plan, body.data.billing_cycle);
-    return c.json({ subscription: sub });
+    return c.json({ subscription: sub, entitlements: PLAN_ENTITLEMENTS[sub.plan] });
+  });
+
+  // VietQR Checkout Orders
+  app.post("/auth/checkout/orders", async (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const body = z
+      .object({
+        plan: z.enum(["plus", "pro", "ultra"]),
+        billing_cycle: z.enum(["monthly", "annual"]).default("annual"),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid checkout request", code: "INVALID_INPUT" }, 400);
+    const order = store.createOrder(auth.userId, body.data.plan, body.data.billing_cycle);
+    return c.json({ order, sandbox_mode: process.env.NODE_ENV !== "production" }, 201);
+  });
+
+  app.get("/auth/checkout/orders", (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const items = Array.from(store.orders.values())
+      .filter((o) => o.user_id === auth.userId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return c.json({ items });
+  });
+
+  app.get("/auth/checkout/orders/:id", (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const order = store.orders.get(c.req.param("id"));
+    if (!order || (order.user_id !== auth.userId && auth.role !== "admin")) {
+      return c.json({ error: "Order not found", code: "NOT_FOUND" }, 404);
+    }
+    if (order.status === "pending" && Date.parse(order.expires_at) < Date.now()) {
+      order.status = "expired";
+    }
+    return c.json({ order });
+  });
+
+  app.post("/auth/checkout/orders/:id/confirm", (c) => {
+    const auth = extractAuth(c);
+    const internalHeader = c.req.header("x-internal-service-secret");
+    const isInternal = internalHeader === INTERNAL_SECRET;
+    const order = store.orders.get(c.req.param("id"));
+    if (!order) return c.json({ error: "Order not found", code: "NOT_FOUND" }, 404);
+    if (!isInternal) {
+      if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+      if (process.env.NODE_ENV === "production" && auth.role !== "admin") {
+        return c.json({ error: "Webhook or admin confirmation required", code: "FORBIDDEN" }, 403);
+      }
+      if (order.user_id !== auth.userId && auth.role !== "admin") {
+        return c.json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
+      }
+    }
+    if (order.status === "canceled" || order.status === "expired") {
+      return c.json({ error: `Order is already ${order.status}`, code: "ORDER_INVALID_STATE" }, 409);
+    }
+    const result = store.markOrderPaid(order.id);
+    return c.json({ ...result, entitlements: result ? PLAN_ENTITLEMENTS[result.subscription.plan] : null });
+  });
+
+  app.post("/auth/checkout/orders/:id/cancel", (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    const order = store.orders.get(c.req.param("id"));
+    if (!order || (order.user_id !== auth.userId && auth.role !== "admin")) {
+      return c.json({ error: "Order not found", code: "NOT_FOUND" }, 404);
+    }
+    if (order.status === "paid") {
+      return c.json({ error: "Cannot cancel a paid order", code: "ORDER_INVALID_STATE" }, 409);
+    }
+    order.status = "canceled";
+    return c.json({ order });
   });
 
   // Licensed devices (HWID)
@@ -232,6 +396,31 @@ export function createLicenseApp(store = new LicenseStore()) {
     return c.json({ device });
   });
 
+  // Internal entitlement check
+  app.post("/internal/entitlements/check", async (c) => {
+    const body = z
+      .object({
+        user_id: z.string().min(1),
+        feature: z.enum([
+          "analyseScenes",
+          "scriptGeneration",
+          "edgeTtsVoiceover",
+          "vbeeVoiceover",
+          "timelineEdit",
+          "youtubeIngest",
+          "mp4Export",
+          "hardwareAcceleration",
+          "prioritySupport",
+        ]),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid entitlement check", code: "INVALID_INPUT" }, 400);
+    const sub = store.getOrCreateSub(body.data.user_id);
+    const ent = PLAN_ENTITLEMENTS[sub.plan];
+    const allowed = Boolean(ent[body.data.feature]);
+    return c.json({ allowed, plan: sub.plan, entitlements: ent }, allowed ? 200 : 403);
+  });
+
   // Internal AI Quota Consumption
   app.post("/internal/quota/consume", async (c) => {
     const body = z
@@ -271,6 +460,19 @@ export function createLicenseApp(store = new LicenseStore()) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid plan", code: "INVALID_INPUT" }, 400);
     return c.json({ subscription: store.setPlan(c.req.param("id"), body.data.plan, body.data.billing_cycle) });
+  });
+
+  app.get("/admin/orders", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const items = Array.from(store.orders.values()).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return c.json({ items });
+  });
+
+  app.post("/admin/orders/:id/approve", (c) => {
+    if (!requireAdmin(c)) return c.json({ error: "Admin access required", code: "FORBIDDEN" }, 403);
+    const result = store.markOrderPaid(c.req.param("id"));
+    if (!result) return c.json({ error: "Order not found", code: "NOT_FOUND" }, 404);
+    return c.json(result);
   });
 
   app.get("/admin/devices", (c) => {

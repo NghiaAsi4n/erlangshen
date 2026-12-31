@@ -5,7 +5,12 @@ export type UserRole = "user" | "admin";
 export type WorkspaceMode = "personal" | "team";
 export type ThemeMode = "light" | "dark";
 export type LangCode = "en" | "vi";
+export type ExportResolution = "720p" | "1080p" | "4k";
+export type CheckoutOrderStatus = "pending" | "paid" | "expired" | "canceled";
+export type FeedbackScope = "web" | "desktop" | "ai" | "billing" | "other";
+export type FeedbackSeverity = "low" | "medium" | "high";
 
+export const APP_VERSION = "0.1.0";
 export const BRAND_NAME = "ERLANG SHEN";
 export const DEEP_LINK_SCHEME = "erlangshen";
 
@@ -19,6 +24,90 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const AUTH_CHANGE_EVENT = "erlangshen-auth-change";
+
+export interface PlanEntitlements {
+  tier: PlanTier;
+  maxWorkstations: number;
+  maxProjects: number;
+  monthlyQuotaCredits: number;
+  analyseScenes: boolean;
+  scriptGeneration: boolean;
+  edgeTtsVoiceover: boolean;
+  vbeeVoiceover: boolean;
+  timelineEdit: boolean;
+  youtubeIngest: boolean;
+  mp4Export: boolean;
+  maxExportResolution: ExportResolution;
+  hardwareAcceleration: boolean;
+  prioritySupport: boolean;
+}
+
+export const PLAN_ENTITLEMENTS: Record<PlanTier, PlanEntitlements> = {
+  free: {
+    tier: "free",
+    maxWorkstations: 0,
+    maxProjects: 2,
+    monthlyQuotaCredits: 100,
+    analyseScenes: true,
+    scriptGeneration: true,
+    edgeTtsVoiceover: true,
+    vbeeVoiceover: false,
+    timelineEdit: false,
+    youtubeIngest: false,
+    mp4Export: false,
+    maxExportResolution: "720p",
+    hardwareAcceleration: false,
+    prioritySupport: false,
+  },
+  plus: {
+    tier: "plus",
+    maxWorkstations: 1,
+    maxProjects: 10,
+    monthlyQuotaCredits: 1000,
+    analyseScenes: true,
+    scriptGeneration: true,
+    edgeTtsVoiceover: true,
+    vbeeVoiceover: false,
+    timelineEdit: false,
+    youtubeIngest: true,
+    mp4Export: true,
+    maxExportResolution: "720p",
+    hardwareAcceleration: false,
+    prioritySupport: false,
+  },
+  pro: {
+    tier: "pro",
+    maxWorkstations: 3,
+    maxProjects: 50,
+    monthlyQuotaCredits: 6000,
+    analyseScenes: true,
+    scriptGeneration: true,
+    edgeTtsVoiceover: true,
+    vbeeVoiceover: true,
+    timelineEdit: true,
+    youtubeIngest: true,
+    mp4Export: true,
+    maxExportResolution: "1080p",
+    hardwareAcceleration: true,
+    prioritySupport: false,
+  },
+  ultra: {
+    tier: "ultra",
+    maxWorkstations: 10,
+    maxProjects: 500,
+    monthlyQuotaCredits: 50000,
+    analyseScenes: true,
+    scriptGeneration: true,
+    edgeTtsVoiceover: true,
+    vbeeVoiceover: true,
+    timelineEdit: true,
+    youtubeIngest: true,
+    mp4Export: true,
+    maxExportResolution: "4k",
+    hardwareAcceleration: true,
+    prioritySupport: true,
+  },
+};
 
 export interface PlanPricing {
   tier: PaidPlanTier;
@@ -213,9 +302,98 @@ export interface FeedbackItem {
   user_id: string | null;
   email: string | null;
   category: "bug" | "feature" | "general";
+  scope?: FeedbackScope;
+  severity?: FeedbackSeverity;
   subject: string;
   message: string;
+  attachment_name?: string | null;
+  attachment_data_url?: string | null;
   status: "open" | "triaged" | "resolved" | "closed";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CheckoutOrderRecord {
+  id: string;
+  user_id: string;
+  plan: PaidPlanTier;
+  billing_cycle: BillingCycle;
+  amount_vnd: number;
+  transfer_code: string;
+  bank_name: string;
+  bank_account_no: string;
+  bank_account_name: string;
+  qr_url: string;
+  status: CheckoutOrderStatus;
+  created_at: string;
+  expires_at: string;
+  paid_at: string | null;
+}
+
+export interface ContactMessage {
+  id: string;
+  user_id: string | null;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  source: "contact" | "support";
+  status: "open" | "replied" | "closed";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoadmapItem {
+  id: string;
+  code: string;
+  quarter: string;
+  title: string;
+  summary: string;
+  status: "planned" | "in_progress" | "shipped";
+  progress_pct: number;
+  votes: number;
+  tags: string[];
+}
+
+export interface PromptPreset {
+  id: string;
+  code: string;
+  name: string;
+  genre: string;
+  tone: "cinematic" | "dramatic" | "documentary" | "fast-paced";
+  default_tempo: number;
+  description: string;
+  prompt_template: string;
+  pacing_curve: number[];
+}
+
+export interface EsProjectManifest {
+  schema_version: "1.0.0";
+  id: string;
+  title: string;
+  server_label: string;
+  video_path: string;
+  youtube_url?: string | null;
+  duration_ms?: number | null;
+  scenes: Array<{
+    index: number;
+    start_ms: number;
+    end_ms: number;
+    summary: string;
+    selected: boolean;
+  }>;
+  script_text: string;
+  voice: {
+    provider: "vbee" | "edge-tts" | "openai";
+    voice_id: string;
+    speed: number;
+  };
+  export_settings: {
+    resolution: ExportResolution;
+    audio_ducking: boolean;
+    narration_volume: number;
+  };
+  checksum?: string;
   created_at: string;
   updated_at: string;
 }

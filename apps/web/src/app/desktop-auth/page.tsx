@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Laptop, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Laptop } from "lucide-react";
 import { api, getAccessToken } from "@/lib/api";
 
 function DesktopAuthInner() {
@@ -36,60 +36,65 @@ function DesktopAuthInner() {
   }
 
   return (
-    <div className="mx-auto max-w-lg px-6 py-24">
-      <div className="rounded-2xl border border-white/15 bg-[#101015] p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-amber-300/30 bg-amber-400/10 text-amber-300">
+    <div className="mx-auto flex min-h-[82vh] max-w-lg items-center px-6 pb-20 pt-28">
+      <div className="w-full border border-white/25 bg-[#050505] p-8 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center border border-white/25 bg-black text-[#10b981]">
           <Laptop className="h-6 w-6" />
         </div>
-        <h1 className="mt-4 font-display-cinema text-2xl font-bold text-white">Ghép nối Erlang Shen Desktop</h1>
+        <p className="mt-4 font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">
+          DESKTOP PAIRING // HWID
+        </p>
+        <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">
+          Ghép nối Desktop
+        </h1>
 
         {!flowId ? (
-          <p className="mt-3 text-xs text-zinc-400">
+          <p className="mt-4 text-xs leading-relaxed text-white/60">
             Hãy bấm nút đăng nhập từ ứng dụng Erlang Shen Desktop để khởi tạo phiên kết nối (`?flow=...`).
           </p>
         ) : done ? (
-          <div className="mt-6 space-y-2 text-emerald-300">
-            <CheckCircle2 className="mx-auto h-8 w-8" />
-            <p className="text-sm font-medium">Đã xác nhận! Ngài có thể quay lại ứng dụng Erlang Shen Desktop.</p>
+          <div className="mt-6 space-y-2 border border-[#10b981]/40 bg-[#10b981]/10 p-5 text-[#10b981]">
+            <CheckCircle2 className="mx-auto h-7 w-7" />
+            <p className="text-sm font-medium">Đã xác nhận! Bạn có thể quay lại ứng dụng Erlang Shen Desktop.</p>
           </div>
         ) : !isLoggedIn ? (
           <div className="mt-6">
-            <p className="text-xs text-zinc-400">Ngài cần đăng nhập tài khoản Web Portal trước khi ủy quyền thiết bị.</p>
+            <p className="text-xs text-white/60">Đăng nhập tài khoản Web Portal trước khi ủy quyền thiết bị.</p>
             <Link
               href={`/login?next=${encodeURIComponent(`/desktop-auth?flow=${flowId}`)}`}
-              className="mt-4 inline-block rounded-lg bg-amber-300 px-6 py-2.5 text-xs font-semibold text-black"
+              className="mt-5 inline-flex border border-white bg-white px-6 py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black"
             >
               Đăng nhập để tiếp tục
             </Link>
           </div>
         ) : flow ? (
           <div className="mt-6 space-y-4">
-            <div className="rounded-xl border border-white/10 bg-black/40 p-4 text-left font-mono-tech text-xs text-zinc-300">
-              <div>Device: {flow.device_name}</div>
-              <div>Platform: {flow.platform}</div>
-              <div className="truncate">HWID: {flow.hwid}</div>
-              <div>Status: {flow.status}</div>
+            <div className="space-y-1.5 border border-white/15 bg-black p-4 text-left font-mono-tech text-xs text-white/75">
+              <div>Device: <span className="text-white">{flow.device_name}</span></div>
+              <div>Platform: <span className="text-white">{flow.platform}</span></div>
+              <div className="truncate">HWID: <span className="text-[#10b981]">{flow.hwid}</span></div>
+              <div>Status: <span className="text-white">{flow.status}</span></div>
             </div>
             <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => onAuthorize(false)}
-                className="flex-1 rounded-lg border border-white/15 py-2.5 text-xs font-semibold text-zinc-300 hover:bg-white/5"
+                className="flex-1 border border-white/25 py-3 font-eurostile text-xs font-semibold uppercase tracking-[0.16em] text-white/70 hover:border-white hover:text-white"
               >
                 Từ chối
               </button>
               <button
                 type="button"
                 onClick={() => onAuthorize(true)}
-                className="flex-1 rounded-lg bg-amber-300 py-2.5 text-xs font-semibold text-black hover:bg-amber-200"
+                className="flex-1 border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.16em] text-black hover:bg-neutral-200"
               >
-                Cho phép đăng nhập
+                Cho phép
               </button>
             </div>
           </div>
         ) : null}
 
-        {error && <p className="mt-4 text-xs text-red-400">{error}</p>}
+        {error && <p className="mt-4 border border-red-400/35 bg-red-500/10 p-2.5 text-xs text-red-200">{error}</p>}
       </div>
     </div>
   );

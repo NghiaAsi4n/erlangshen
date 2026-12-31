@@ -2,9 +2,12 @@ import asyncio
 import base64
 import hmac
 import importlib.util
+import json
+import logging
 import os
-import tempfile
+import re
 import time
+from collections.abc import Callable
 from typing import Literal
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -27,6 +30,7 @@ def _load_internal_secret() -> str:
 
 
 INTERNAL_SECRET = _load_internal_secret()
+log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Erlang Shen AI Gateway Service", version="0.1.0")
 
@@ -119,8 +123,8 @@ class ScriptGenerateResponse(BaseModel):
 
 class VoiceSynthesizeRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10000)
-    provider: Literal["vbee", "edge-tts", "openai"] = "vbee"
-    voice_id: str = "hn_male_phuthang_news_48k-fhg"
+    provider: Literal["vbee", "edge-tts"] = "edge-tts"
+    voice_id: str = "vi-VN-NamMinhNeural"
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
@@ -172,136 +176,133 @@ def _consume_quota(user_id: str, credits: int, action: str) -> None:
     raise HTTPException(status_code=503, detail="Could not verify AI quota")
 
 
-def _try_live_gemini(prompt: str) -> tuple[str | None, str]:
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not gemini_key:
-        return None, "offline-mock"
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
+def _refund_quota(user_id: str, credits: int, action: str) -> None:
     try:
-        r = httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": gemini_key},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.7},
-            },
-            timeout=25.0,
-        )
-        if r.status_code == 200:
-            candidates = r.json().get("candidates") or []
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts") or []
-                text = "\n".join(p.get("text", "") for p in parts if p.get("text"))
-                if text.strip():
-                    return text.strip(), "gemini"
-    except Exception:
-        pass
-    return None, "offline-mock"
+        res = _license_post("/internal/quota/refund", {"user_id": user_id, "credits": credits, "action": action})
+        if res is None or res.status_code == 200:
+            return
+        reason = f"HTTP {res.status_code}"
+    except HTTPException as exc:
+        reason = exc.detail
+    log.error("could not refund %s credits to %s: %s", credits, user_id, reason)
 
 
-def _try_live_openai(prompt: str) -> tuple[str | None, str]:
-    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not openai_key:
-        return None, "offline-mock"
+class ProviderError(Exception):
+    """An AI provider did not deliver. The message is safe to log: it holds no key or user text."""
+
+
+def _provider_post(url: str, **kwargs) -> dict:
     try:
-        r = httpx.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {openai_key}"},
-            json={
-                "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.7,
-            },
-            timeout=20.0,
-        )
-        if r.status_code == 200:
-            content = r.json()["choices"][0]["message"]["content"]
-            if content and content.strip():
-                return content.strip(), "openai"
-    except Exception:
-        pass
-    return None, "offline-mock"
-
-
-def _try_live_llm(prompt: str) -> tuple[str | None, Literal["gemini", "openai", "offline-mock"]]:
-    text, provider = _try_live_gemini(prompt)
-    if text:
-        return text, "gemini"
-    text, provider = _try_live_openai(prompt)
-    if text:
-        return text, "openai"
-    return None, "offline-mock"
-
-
-def _try_live_vbee(text: str, voice_id: str, speed: float) -> dict | None:
-    app_id = os.getenv("VBEE_APP_ID", "").strip()
-    api_token = os.getenv("VBEE_API_TOKEN", "").strip()
-    if not (app_id and api_token):
-        return None
+        res = httpx.post(url, **kwargs)
+    except httpx.HTTPError as exc:
+        raise ProviderError(type(exc).__name__) from exc
+    if res.status_code not in (200, 201):
+        raise ProviderError(f"HTTP {res.status_code}")
     try:
-        res = httpx.post(
-            "https://vbee.vn/api/v1/tts",
-            headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
-            json={
-                "app_id": app_id,
-                "response_type": "indirect",
-                "callback_url": os.getenv("VBEE_CALLBACK_URL", "https://example.com/vbee-callback"),
-                "input_text": text,
-                "voice_code": voice_id,
-                "audio_type": "mp3",
-                "bitrate": 128,
-                "speed_rate": str(speed),
-            },
-            timeout=20.0,
-        )
-        if res.status_code in (200, 201):
-            payload = res.json()
-            result = payload.get("result") or {}
-            audio_link = result.get("audio_link")
-            return {
-                "audio_url": audio_link,
-                "request_id": result.get("request_id"),
-                "status": "ready" if audio_link else "processing",
-            }
-    except Exception:
-        pass
-    return None
+        return res.json()
+    except ValueError as exc:
+        raise ProviderError("invalid JSON") from exc
 
 
-def _try_edge_tts(text: str, voice_id: str, speed: float) -> str | None:
-    if not _has_module("edge_tts"):
-        return None
-    voice_map = {
-        "en_us_cinematic_narrator": "en-US-ChristopherNeural",
-        "hn_male_phuthang_news_48k-fhg": "vi-VN-NamMinhNeural",
-        "sg_female_thaotrinh_dialog_48k-fhg": "vi-VN-HoaiMyNeural",
-        "hn_female_maiphuong_vdts_48k-fhg": "vi-VN-HoaiMyNeural",
-    }
-    edge_voice = voice_map.get(voice_id, voice_id if "Neural" in voice_id else "vi-VN-HoaiMyNeural")
-    rate_pct = int(round((speed - 1.0) * 100))
-    rate_str = f"{rate_pct:+d}%"
+def _call_gemini(prompt: str, model: str) -> str:
+    data = _provider_post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
+        json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"},
+        },
+        timeout=60.0,
+    )
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ProviderError("empty response") from exc
 
-    async def _synth() -> bytes:
-        import edge_tts  # type: ignore
 
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
-            tmp_path = tmp.name
-        try:
-            communicate = edge_tts.Communicate(text=text, voice=edge_voice, rate=rate_str)
-            await communicate.save(tmp_path)
-            with open(tmp_path, "rb") as f:
-                return f.read()
-        finally:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+def _call_openai(prompt: str, model: str) -> str:
+    data = _provider_post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}"},
+        json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+        timeout=60.0,
+    )
+    try:
+        return data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ProviderError("empty response") from exc
+
+
+def _configured(name: str) -> bool:
+    return bool(os.getenv(name, "").strip())
+
+
+def _llm_providers() -> list[tuple[str, str, Callable[[str, str], str]]]:
+    """(provider, model, call) for each provider that has a key, in order of preference."""
+    providers = []
+    if _configured("GEMINI_API_KEY"):
+        providers.append(("gemini", os.getenv("GEMINI_MODEL") or "gemini-3.8-flash", _call_gemini))
+    if _configured("OPENAI_API_KEY"):
+        providers.append(("openai", os.getenv("OPENAI_MODEL") or "gpt-4o-mini", _call_openai))
+    return providers
+
+
+def _parse_narrations(text: str, count: int) -> list[str]:
+    """The model is asked for a JSON array with one narration per scene."""
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        items = json.loads(text)
+    except ValueError as exc:
+        raise ProviderError("the script is not JSON") from exc
+    if not isinstance(items, list) or len(items) != count or not all(isinstance(i, str) and i.strip() for i in items):
+        raise ProviderError(f"expected {count} narrations")
+    return [i.strip() for i in items]
+
+
+def _vbee(text: str, voice_id: str, speed: float) -> bytes:
+    data = _provider_post(
+        "https://vbee.vn/api/v1/tts",
+        headers={"Authorization": f"Bearer {os.environ['VBEE_API_TOKEN'].strip()}"},
+        json={
+            "app_id": os.environ["VBEE_APP_ID"].strip(),
+            "response_type": "indirect",
+            "callback_url": os.getenv("VBEE_CALLBACK_URL", "https://example.com/vbee-callback"),
+            "input_text": text,
+            "voice_code": voice_id,
+            "audio_type": "mp3",
+            "bitrate": 128,
+            "speed_rate": str(speed),
+        },
+        timeout=20.0,
+    )
+    link = (data.get("result") or {}).get("audio_link")
+    if not link:
+        # Vbee can also answer later through a callback, which this service does not receive
+        raise ProviderError("Vbee returned no audio link")
+    try:
+        audio = httpx.get(link, timeout=30.0, follow_redirects=True)
+    except httpx.HTTPError as exc:
+        raise ProviderError(type(exc).__name__) from exc
+    if audio.status_code != 200 or not audio.content:
+        raise ProviderError(f"audio download failed with HTTP {audio.status_code}")
+    return audio.content
+
+
+def _edge_tts(text: str, voice_id: str, speed: float) -> bytes:
+    import edge_tts
+
+    async def synthesize() -> bytes:
+        speech = edge_tts.Communicate(text=text, voice=voice_id, rate=f"{round((speed - 1.0) * 100):+d}%")
+        return b"".join([chunk["data"] async for chunk in speech.stream() if chunk["type"] == "audio"])
 
     try:
-        audio_bytes = asyncio.run(_synth())
-        if audio_bytes:
-            return "data:audio/mpeg;base64," + base64.b64encode(audio_bytes).decode("ascii")
-    except Exception:
-        pass
-    return None
+        audio = asyncio.run(asyncio.wait_for(synthesize(), timeout=90))
+    except Exception as exc:
+        raise ProviderError(f"Edge-TTS: {type(exc).__name__}") from exc
+    if not audio:
+        raise ProviderError("Edge-TTS returned no audio")
+    return audio
 
 
 @app.get("/health")
@@ -309,11 +310,10 @@ def health():
     return {
         "service": "ai-gateway-service",
         "status": "ok",
-        "default_model": os.getenv("AI_DEFAULT_MODEL", "gemini-4-hydrogen"),
         "providers_configured": {
-            "gemini": bool(os.getenv("GEMINI_API_KEY")),
-            "openai": bool(os.getenv("OPENAI_API_KEY")),
-            "vbee": bool(os.getenv("VBEE_API_TOKEN") and os.getenv("VBEE_APP_ID")),
+            "gemini": _configured("GEMINI_API_KEY"),
+            "openai": _configured("OPENAI_API_KEY"),
+            "vbee": _configured("VBEE_API_TOKEN") and _configured("VBEE_APP_ID"),
             "edge_tts": _has_module("edge_tts"),
         },
         "time": time.time(),
@@ -330,7 +330,9 @@ def generate_script(
     req: ScriptGenerateRequest,
     user_id: str = Depends(require_user),
 ):
-    model = os.getenv("AI_DEFAULT_MODEL", "gemini-4-hydrogen")
+    providers = _llm_providers()
+    if not providers and not IS_DEV:
+        raise HTTPException(status_code=503, detail="No AI provider is configured. Set GEMINI_API_KEY or OPENAI_API_KEY.")
     preset = next((p for p in NARRATIVE_PRESETS if p["id"] == req.preset_id), None)
     tone = preset["tone"] if preset else req.tone
     scenes = req.scenes or [
@@ -351,37 +353,34 @@ def generate_script(
         f"for '{req.project_title}'.\n"
         f"{preset_instruction}\n"
         f"{req.custom_prompt}\n\n"
-        f"Scenes:\n{scene_lines}"
+        f"Scenes:\n{scene_lines}\n\n"
+        f"Reply with only a JSON array of exactly {len(scenes)} strings: the narration of each scene, in order, "
+        "without scene numbers or stage directions."
     ).strip()
-    live_text, provider = _try_live_llm(prompt)
 
-    lines: list[ScriptLine] = []
-    for sc in scenes:
-        if req.language == "vi":
-            base = sc.transcript or sc.summary or f"Phân cảnh {sc.index}"
-            narration = (
-                f"[Cảnh {sc.index:02d} · {tone}] {base} — mạch chuyện được đẩy cao trào, "
-                "dẫn dắt người xem tới bước ngoặt tiếp theo."
-            )
-        else:
-            base = sc.transcript or sc.summary or f"Scene {sc.index}"
-            narration = f"[Scene {sc.index:02d} · {tone}] {base} — building narrative momentum toward the next visual beat."
-        lines.append(
-            ScriptLine(
-                scene_index=sc.index,
-                start_ms=sc.start_ms,
-                end_ms=sc.end_ms,
-                narration=narration,
-            )
-        )
-    full_script = live_text if live_text else "\n\n".join(line.narration for line in lines)
+    model, provider, narrations = "offline-mock", "offline-mock", []
+    for provider, model, call in providers:
+        try:
+            narrations = _parse_narrations(call(prompt, model), len(scenes))
+            break
+        except ProviderError as exc:
+            log.warning("%s (%s) failed: %s", provider, model, exc)
+    if providers and not narrations:
+        _refund_quota(user_id, credits, "script_generate_refund")
+        raise HTTPException(status_code=502, detail="The AI provider failed. Your credits were returned; try again.")
+    if not providers:  # dev mode only, and labelled as such in the response
+        narrations = [f"[offline-mock] {s.transcript or s.summary or f'Scene {s.index}'}" for s in scenes]
+
     return ScriptGenerateResponse(
         model=model,
-        mode="live" if live_text else "offline-mock",
+        mode="live" if providers else "offline-mock",
         provider=provider,
         title=req.project_title,
-        lines=lines,
-        full_script=full_script,
+        lines=[
+            ScriptLine(scene_index=s.index, start_ms=s.start_ms, end_ms=s.end_ms, narration=n)
+            for s, n in zip(scenes, narrations)
+        ],
+        full_script="\n\n".join(narrations),
         credits_used=credits,
     )
 
@@ -393,41 +392,25 @@ def synthesize_voice(
 ):
     if req.provider == "vbee":
         _check_entitlement(user_id, "vbeeVoiceover")
-    words = max(1, len(req.text.split()))
+        if not (_configured("VBEE_APP_ID") and _configured("VBEE_API_TOKEN")):
+            raise HTTPException(status_code=503, detail="Vbee is not configured. Choose an Edge-TTS voice instead.")
+    words = len(req.text.split())
     credits = max(2, words // 20)
     _consume_quota(user_id, credits, "voice_synthesize")
-    est_duration_ms = int((words / 2.6) * 1000 / req.speed)
-
-    mode = "offline-mock"
-    audio_url: str | None = None
-    audio_data_url: str | None = None
-    request_id: str | None = None
-    status = "ready"
-
-    if req.provider == "vbee":
-        vbee_res = _try_live_vbee(req.text, req.voice_id, req.speed)
-        if vbee_res:
-            mode = "live"
-            audio_url = vbee_res.get("audio_url")
-            request_id = vbee_res.get("request_id")
-            status = vbee_res.get("status", "ready")
-    elif req.provider == "edge-tts":
-        data_url = _try_edge_tts(req.text, req.voice_id, req.speed)
-        if data_url:
-            mode = "edge-tts"
-            audio_data_url = data_url
-
+    try:
+        audio = (_vbee if req.provider == "vbee" else _edge_tts)(req.text, req.voice_id, req.speed)
+    except ProviderError as exc:
+        log.warning("voice synthesis failed: %s", exc)
+        _refund_quota(user_id, credits, "voice_synthesize_refund")
+        raise HTTPException(
+            status_code=502, detail="Voice synthesis failed. Your credits were returned; try again."
+        ) from exc
     return {
         "provider": req.provider,
         "voice_id": req.voice_id,
         "speed": req.speed,
-        "estimated_duration_ms": est_duration_ms,
-        "mode": mode,
-        "audio_format": "mp3",
-        "audio_url": audio_url,
-        "audio_data_url": audio_data_url,
-        "request_id": request_id,
-        "status": status,
+        "estimated_duration_ms": int((max(1, words) / 2.6) * 1000 / req.speed),
+        "audio_data_url": "data:audio/mpeg;base64," + base64.b64encode(audio).decode("ascii"),
         "credits_used": credits,
     }
 

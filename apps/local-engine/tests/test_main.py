@@ -23,14 +23,11 @@ import pytest
 from fastapi import HTTPException
 
 
-def test_local_engine_health_and_scenes():
+def test_local_engine_health():
     data = health()
     assert data["service"] == "erlang-shen-local-engine"
     assert "hw_encoders" in data
     assert "yt_dlp_available" in data
-
-    sc = detect_scenes("prj_01", SceneRequest(video_path="demo.mp4", threshold=0.3))
-    assert len(sc["scenes"]) == 3
 
 
 def test_srt_parser_and_transcribe_import(tmp_path: Path):
@@ -84,3 +81,13 @@ def test_export_missing_source_raises_404():
             ),
         )
     assert exc.value.status_code in (404, 503)
+
+
+def test_missing_input_is_an_error_not_sample_data():
+    for call in (
+        lambda: detect_scenes("prj_01", SceneRequest(video_path="missing.mp4")),
+        lambda: transcribe_audio("prj_01", TranscribeRequest(video_path="missing.mp4")),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            call()
+        assert exc.value.status_code in (404, 503)

@@ -11,13 +11,14 @@ import subprocess
 import threading
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 app = FastAPI(title="Erlang Shen Local Media & ASR Engine", version="0.1.0")
 
@@ -76,6 +77,9 @@ app.add_middleware(
 # Rejects DNS-rebinding requests, which arrive with an attacker-controlled Host.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
+# Preferred first
+ENCODERS = ["h264_nvenc", "h264_videotoolbox", "h264_qsv", "h264_amf", "libx264"]
+
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
@@ -95,25 +99,56 @@ def projects_dir() -> Path:
     return app_data_dir() / "projects"
 
 
+def run_tool(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    """Run ffmpeg/ffprobe. They print UTF-8 whatever the Windows code page is, e.g. in file names."""
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=timeout
+    )
+
+
+@lru_cache(maxsize=1)
 def detect_hw_encoders() -> list[str]:
+    """H.264 encoders that work here. ffmpeg also lists those whose GPU or driver is missing."""
     if not has_binary("ffmpeg"):
         return []
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-encoders"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
+
+    def works(encoder: str) -> bool:
+        probe = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=640x360:rate=30", "-frames:v", "5"]
+        try:
+            return run_tool([*probe, "-c:v", encoder, "-f", "null", "-"], timeout=10).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
+
+    return [e for e in ENCODERS if works(e)]
+
+
+def require_tools(*names: str) -> None:
+    missing = [n for n in names if not has_binary(n)]
+    if missing:
+        raise HTTPException(
+            status_code=503,
+            detail=f"{' and '.join(missing)} not found. Install FFmpeg (`winget install Gyan.FFmpeg`) and restart the engine.",
         )
-        out = proc.stdout or ""
-        found = []
-        for enc in ["h264_nvenc", "hevc_nvenc", "h264_qsv", "h264_videotoolbox", "h264_vaapi", "libx264"]:
-            if re.search(rf"\b{enc}\b", out):
-                found.append(enc)
-        return found
-    except Exception:
-        return []
+
+
+def require_file(path: str, label: str) -> None:
+    if not Path(path).is_file():
+        raise HTTPException(status_code=404, detail=f"{label} not found: {path}")
+
+
+def probe_media(path: str) -> dict:
+    proc = run_tool(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path])
+    if proc.returncode != 0:
+        raise HTTPException(status_code=400, detail=f"Not a readable media file: {path}")
+    return json.loads(proc.stdout)
+
+
+def media_duration_ms(probe: dict) -> int:
+    return int(float(probe.get("format", {}).get("duration") or 0) * 1000)
+
+
+def has_stream(probe: dict, kind: str) -> bool:
+    return any(st.get("codec_type") == kind for st in probe.get("streams", []))
 
 
 def parse_showinfo_pts_ms(stderr_text: str) -> list[int]:
@@ -196,9 +231,19 @@ class TranscribeRequest(BaseModel):
     srt_path: str | None = None
 
 
+class NarrationRequest(BaseModel):
+    audio_data_url: str = Field(max_length=40_000_000, pattern=r"^data:audio/(mpeg|mp3);base64,")
+
+
 class ClipSegment(BaseModel):
     start_ms: int = Field(ge=0)
     end_ms: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _must_not_be_empty(self):
+        if self.end_ms <= self.start_ms:
+            raise ValueError("end_ms must be after start_ms")
+        return self
 
 
 class ExportRequest(BaseModel):
@@ -239,6 +284,12 @@ class EsProjectPayload(BaseModel):
     updated_at: str | None = None
 
 
+def export_target(output_path: str) -> Path:
+    """A bare file name goes to the exports folder, not to wherever the engine was started."""
+    path = Path(output_path).expanduser()
+    return path if path.is_absolute() else projects_dir() / "exports" / path
+
+
 @app.get("/health")
 def health():
     hw = detect_hw_encoders()
@@ -250,36 +301,19 @@ def health():
         "yt_dlp_available": has_module("yt_dlp") or has_binary("yt-dlp"),
         "whisper_available": has_module("faster_whisper") or has_module("whisper") or has_binary("whisper"),
         "hw_encoders": hw,
-        "recommended_encoder": next((e for e in ["h264_nvenc", "h264_videotoolbox", "h264_qsv", "h264_vaapi", "libx264"] if e in hw), "libx264"),
+        "recommended_encoder": hw[0] if hw else "libx264",
     }
 
 
 @app.post("/projects/ingest")
 def ingest_video(req: IngestRequest):
-    path = Path(req.video_path)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail=f"Video file not found: {req.video_path}")
-    if not has_binary("ffprobe"):
-        return {
-            "path": str(path),
-            "size_bytes": path.stat().st_size,
-            "mode": "metadata-fallback",
-            "note": "Install ffprobe/ffmpeg for full stream probing.",
-        }
-    proc = subprocess.run(
-        ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise HTTPException(status_code=400, detail="ffprobe failed to inspect file")
-    probe = json.loads(proc.stdout)
-    duration_sec = float(probe.get("format", {}).get("duration", 0) or 0)
+    require_tools("ffprobe")
+    require_file(req.video_path, "Video file")
+    probe = probe_media(req.video_path)
     return {
-        "path": str(path),
-        "duration_ms": int(duration_sec * 1000),
-        "size_bytes": path.stat().st_size,
+        "path": req.video_path,
+        "duration_ms": media_duration_ms(probe),
+        "size_bytes": Path(req.video_path).stat().st_size,
         "probe": probe,
     }
 
@@ -309,7 +343,8 @@ def ingest_youtube(req: YouTubeIngestRequest):
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(req.url, download=req.download)
-            local_path = ydl.prepare_filename(info) if req.download else None
+            # Not prepare_filename: merging video and audio can change the extension
+            local_path = info["requested_downloads"][0]["filepath"] if req.download else None
             return {
                 "url": req.url,
                 "video_id": info.get("id"),
@@ -327,10 +362,8 @@ def ingest_youtube(req: YouTubeIngestRequest):
 
 @app.post("/projects/{project_id}/thumbnail")
 def extract_thumbnail(project_id: str, req: ThumbnailRequest):
-    if not has_binary("ffmpeg"):
-        raise HTTPException(status_code=503, detail="FFmpeg is not available")
-    if not Path(req.video_path).exists():
-        raise HTTPException(status_code=404, detail=f"Video file not found: {req.video_path}")
+    require_tools("ffmpeg")
+    require_file(req.video_path, "Video file")
     ts_sec = req.timestamp_ms / 1000.0
     cmd = [
         "ffmpeg",
@@ -361,143 +394,139 @@ def extract_thumbnail(project_id: str, req: ThumbnailRequest):
 
 @app.post("/projects/{project_id}/scenes")
 def detect_scenes(project_id: str, req: SceneRequest):
-    if has_binary("ffmpeg") and Path(req.video_path).exists():
-        cmd = [
-            "ffmpeg",
-            "-i",
-            req.video_path,
-            "-filter:v",
-            f"select='gt(scene,{req.threshold})',showinfo",
-            "-f",
-            "null",
-            "-",
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        cuts = parse_showinfo_pts_ms(proc.stderr)
-        if cuts:
-            scenes = []
-            prev = 0
-            for idx, cut_ms in enumerate(cuts, start=1):
-                if cut_ms > prev:
-                    scenes.append(
-                        {"index": idx, "start_ms": prev, "end_ms": cut_ms, "summary": f"Detected shot #{idx:02d}"}
-                    )
-                    prev = cut_ms
-            if scenes:
-                return {"project_id": project_id, "video_path": req.video_path, "ffmpeg_used": True, "scenes": scenes}
-
-    return {
-        "project_id": project_id,
-        "video_path": req.video_path,
-        "ffmpeg_used": False,
-        "scenes": [
-            {"index": 1, "start_ms": 0, "end_ms": 11500, "summary": "Opening establishing shot"},
-            {"index": 2, "start_ms": 11500, "end_ms": 26400, "summary": "Rising conflict beat"},
-            {"index": 3, "start_ms": 26400, "end_ms": 42000, "summary": "Climax & resolution"},
-        ],
-    }
+    require_tools("ffmpeg", "ffprobe")
+    require_file(req.video_path, "Video file")
+    probe = probe_media(req.video_path)
+    duration_ms = media_duration_ms(probe)
+    if not has_stream(probe, "video") or duration_ms <= 0:
+        raise HTTPException(status_code=400, detail="The file has no video stream")
+    proc = run_tool(
+        ["ffmpeg", "-hide_banner", "-nostats", "-i", req.video_path, "-an"]
+        + ["-filter:v", f"select='gt(scene,{req.threshold})',showinfo", "-f", "null", "-"]
+    )
+    if proc.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"Scene detection failed: {proc.stderr[-400:]}")
+    # Each cut ends one scene; the end of the file ends the last one
+    cuts = [c for c in parse_showinfo_pts_ms(proc.stderr) if 0 < c < duration_ms]
+    bounds = [0, *cuts, duration_ms]
+    scenes = [
+        {"index": i, "start_ms": start, "end_ms": end, "summary": f"Shot {i:02d}"}
+        for i, (start, end) in enumerate(zip(bounds, bounds[1:]), start=1)
+    ]
+    return {"project_id": project_id, "video_path": req.video_path, "duration_ms": duration_ms, "scenes": scenes}
 
 
 @app.post("/projects/{project_id}/transcribe")
 def transcribe_audio(project_id: str, req: TranscribeRequest):
-    if req.srt_path and Path(req.srt_path).exists():
-        raw = Path(req.srt_path).read_text(encoding="utf-8", errors="ignore")
-        segments = parse_srt_segments(raw)
+    if req.srt_path:
+        require_file(req.srt_path, "Subtitle file")
+        raw = Path(req.srt_path).read_text(encoding="utf-8-sig", errors="replace")
         return {
             "project_id": project_id,
             "mode": "srt-import",
             "language": req.language,
             "text": raw[:8000],
-            "segments": segments,
+            "segments": parse_srt_segments(raw),
         }
 
-    video = Path(req.video_path)
-    if video.exists() and has_module("faster_whisper"):
-        try:
-            from faster_whisper import WhisperModel  # type: ignore
+    require_file(req.video_path, "Video file")
+    if not has_module("faster_whisper"):
+        raise HTTPException(
+            status_code=503,
+            detail="Speech recognition is not installed. Run `pip install faster-whisper`, or import an .srt file.",
+        )
+    from faster_whisper import WhisperModel  # type: ignore
 
-            model = WhisperModel(os.getenv("WHISPER_MODEL", "base"), compute_type="int8")
-            raw_segs, info = model.transcribe(str(video), language=req.language)
-            segments = [
-                {
-                    "start_ms": int(s.start * 1000),
-                    "end_ms": int(s.end * 1000),
-                    "text": s.text.strip(),
-                }
-                for s in raw_segs
-                if s.text.strip()
-            ]
-            return {
-                "project_id": project_id,
-                "mode": "faster-whisper",
-                "language": getattr(info, "language", req.language),
-                "segments": segments,
-            }
-        except Exception:
-            pass
-
+    try:
+        model = WhisperModel(os.getenv("WHISPER_MODEL", "base"), compute_type="int8")
+        raw_segs, info = model.transcribe(req.video_path, language=req.language)
+        segments = [
+            {"start_ms": int(s.start * 1000), "end_ms": int(s.end * 1000), "text": s.text.strip()}
+            for s in raw_segs
+            if s.text.strip()
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Speech recognition failed: {exc}") from exc
     return {
         "project_id": project_id,
-        "mode": "local-asr-stub",
-        "language": req.language,
-        "segments": [
-            {"start_ms": 0, "end_ms": 11500, "text": "Khung hình mở đầu giới thiệu bối cảnh chính."},
-            {"start_ms": 11500, "end_ms": 26400, "text": "Nhân vật bước vào cao trào đối đầu."},
-        ],
+        "mode": "faster-whisper",
+        "language": getattr(info, "language", req.language),
+        "segments": segments,
     }
 
 
-def _build_export_cmd(req: ExportRequest) -> tuple[list[str], int, str]:
-    scale_map = {"720p": "1280:720", "1080p": "1920:1080", "4k": "3840:2160"}
-    target_scale = scale_map.get(req.resolution, "1920:1080")
-    hw = detect_hw_encoders()
+@app.post("/projects/{project_id}/narration")
+def save_narration(project_id: str, req: NarrationRequest):
+    """Store synthesized speech on disk so an export can mix it in."""
+    require_tools("ffprobe")
+    try:
+        audio = base64.b64decode(req.audio_data_url.split(",", 1)[1], validate=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid audio data") from exc
+    target = projects_dir() / "narration" / f"{safe_project_id(project_id)}-{hashlib.sha256(audio).hexdigest()[:12]}.mp3"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(audio)
+    try:
+        probe = probe_media(str(target))
+        if not has_stream(probe, "audio"):
+            raise HTTPException(status_code=400, detail="The narration has no audio")
+    except HTTPException:
+        target.unlink()
+        raise
+    return {"audio_path": str(target), "duration_ms": media_duration_ms(probe)}
+
+
+def _build_export_cmd(req: ExportRequest, source_has_audio: bool) -> tuple[list[str], int, str]:
+    width, height = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}[req.resolution]
     encoder = "libx264"
     if req.prefer_hwaccel:
-        for cand in ["h264_nvenc", "h264_videotoolbox", "h264_qsv", "h264_vaapi"]:
-            if cand in hw:
-                encoder = cand
-                break
+        encoder = next(iter(detect_hw_encoders()), encoder)
 
-    total_ms = sum(max(1, c.end_ms - c.start_ms) for c in req.clips)
+    total_ms = sum(c.end_ms - c.start_ms for c in req.clips)
     filters = []
-    concat_inputs = []
+    concat_inputs = ""
     for i, clip in enumerate(req.clips):
-        s = clip.start_ms / 1000.0
-        e = clip.end_ms / 1000.0
+        span = f"start={clip.start_ms / 1000}:end={clip.end_ms / 1000}"
         filters.append(
-            f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS,"
-            f"scale={target_scale}:force_original_aspect_ratio=decrease,"
-            f"pad={target_scale}:(ow-iw)/2:(oh-ih)/2[v{i}]"
+            f"[0:v:0]trim={span},setpts=PTS-STARTPTS,"
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v{i}]"
         )
-        concat_inputs.append(f"[v{i}]")
-    filters.append(f"{''.join(concat_inputs)}concat=n={len(req.clips)}:v=1:a=0[outv]")
+        concat_inputs += f"[v{i}]"
+        if source_has_audio:
+            # Cut with the picture; otherwise the sound of skipped scenes would play over later ones
+            filters.append(f"[0:a:0]atrim={span},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+            concat_inputs += f"[a{i}]"
+    streams = f"v=1:a={int(source_has_audio)}[outv]" + ("[film]" if source_has_audio else "")
+    filters.append(f"{concat_inputs}concat=n={len(req.clips)}:{streams}")
 
-    has_narration = bool(req.audio_path and Path(req.audio_path).exists())
-    cmd = ["ffmpeg", "-y", "-i", req.source_path]
-    if has_narration:
-        cmd += ["-i", req.audio_path]  # type: ignore[arg-type]
-        if req.audio_ducking:
-            filters.append(f"[0:a]volume=0.22[bg];[1:a]volume={req.narration_volume:.2f}[vox];[bg][vox]amix=inputs=2:duration=first:dropout_transition=2[outa]")
-        else:
-            filters.append(f"[1:a]volume={req.narration_volume:.2f}[outa]")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", req.source_path]
+    audio_out = "[film]" if source_has_audio else None
+    if req.audio_path:
+        cmd += ["-i", req.audio_path]
+        # Padded with silence, so a narration shorter than the film does not cut the last scenes off
+        filters.append(f"[1:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={req.narration_volume:.2f},apad[voice]")
+        audio_out = "[voice]"
+        if source_has_audio:
+            filters.append(f"[film]volume={0.22 if req.audio_ducking else 1.0}[bed]")
+            filters.append("[bed][voice]amix=inputs=2:duration=first:normalize=0[mix]")
+            audio_out = "[mix]"
 
     cmd += ["-filter_complex", ";".join(filters), "-map", "[outv]"]
-    if has_narration:
-        cmd += ["-map", "[outa]", "-c:a", "aac", "-shortest"]
+    if audio_out:
+        cmd += ["-map", audio_out, "-c:a", "aac", "-b:a", "192k"]
     cmd += ["-c:v", encoder]
     if encoder == "libx264":
         cmd += ["-preset", "veryfast", "-crf", "22"]
-    cmd += ["-progress", "pipe:1", "-nostats", req.output_path]
+    cmd += ["-t", f"{total_ms / 1000:.3f}", "-progress", "pipe:1", "-nostats", str(export_target(req.output_path))]
     return cmd, total_ms, encoder
 
 
-def _run_export_job(job_id: str, req: ExportRequest) -> None:
-    cmd, total_ms, encoder = _build_export_cmd(req)
+def _run_export_job(job_id: str, cmd: list[str], total_ms: int, encoder: str) -> None:
     with JOBS_LOCK:
         JOBS[job_id]["status"] = "running"
-        JOBS[job_id]["encoder"] = encoder
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         assert proc.stdout is not None
         for line in proc.stdout:
             line = line.strip()
@@ -514,7 +543,6 @@ def _run_export_job(job_id: str, req: ExportRequest) -> None:
             if proc.returncode == 0:
                 JOBS[job_id]["status"] = "completed"
                 JOBS[job_id]["progress_pct"] = 100
-                JOBS[job_id]["output_path"] = req.output_path
             else:
                 JOBS[job_id]["status"] = "failed"
                 JOBS[job_id]["error"] = (stderr_text or "")[-400:]
@@ -526,15 +554,23 @@ def _run_export_job(job_id: str, req: ExportRequest) -> None:
 
 @app.post("/projects/{project_id}/export")
 def export_timeline(project_id: str, req: ExportRequest):
-    if not has_binary("ffmpeg"):
-        raise HTTPException(
-            status_code=503,
-            detail="FFmpeg is not installed on this machine. Run `winget install Gyan.FFmpeg` to enable local export.",
-        )
-    if not Path(req.source_path).exists():
-        raise HTTPException(status_code=404, detail=f"Source video not found: {req.source_path}")
-    if Path(req.output_path).resolve() == Path(req.source_path).resolve():
+    require_tools("ffmpeg", "ffprobe")
+    require_file(req.source_path, "Source video")
+    if req.audio_path:
+        require_file(req.audio_path, "Narration audio")
+    target = export_target(req.output_path)
+    if target.resolve() == Path(req.source_path).resolve():
         raise HTTPException(status_code=400, detail="Output path must differ from the source video")
+    probe = probe_media(req.source_path)
+    if not has_stream(probe, "video"):
+        raise HTTPException(status_code=400, detail="The source has no video stream")
+    if any(c.start_ms >= media_duration_ms(probe) for c in req.clips):
+        raise HTTPException(status_code=400, detail="A selected scene starts after the end of the source video")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail=f"Cannot create the output folder: {exc}") from exc
+    cmd, total_ms, encoder = _build_export_cmd(req, has_stream(probe, "audio"))
 
     if req.async_job:
         job_id = f"job_{uuid.uuid4().hex[:10]}"
@@ -544,24 +580,23 @@ def export_timeline(project_id: str, req: ExportRequest):
                 "project_id": project_id,
                 "status": "queued",
                 "progress_pct": 0,
-                "output_path": req.output_path,
+                "output_path": str(target),
                 "clips_rendered": len(req.clips),
                 "resolution": req.resolution,
-                "encoder": "pending",
+                "encoder": encoder,
                 "error": None,
                 "created_at": time.time(),
             }
-        thread = threading.Thread(target=_run_export_job, args=(job_id, req), daemon=True)
+        thread = threading.Thread(target=_run_export_job, args=(job_id, cmd, total_ms, encoder), daemon=True)
         thread.start()
         return {"job_id": job_id, "status": "queued", "stream_url": f"/jobs/{job_id}/stream"}
 
-    cmd, _, encoder = _build_export_cmd(req)
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = run_tool(cmd)
     if proc.returncode != 0:
         raise HTTPException(status_code=500, detail=f"FFmpeg export failed: {proc.stderr[-400:]}")
     return {
         "project_id": project_id,
-        "output_path": req.output_path,
+        "output_path": str(target),
         "clips_rendered": len(req.clips),
         "encoder": encoder,
         "resolution": req.resolution,

@@ -146,14 +146,14 @@ jobs:
           done
       - name: Scan images for critical vulnerabilities
         run: |
-          failed=0
           for image in $(docker compose config --images | grep -vE '^(postgres|redis):'); do
-            echo "::group::$image"
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
-              image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$image" || failed=1
-            echo "::endgroup::"
+              image --scanners vuln --severity CRITICAL --ignore-unfixed --no-progress --format json "$image" > report.json
+            jq -r --arg image "$image" '.Results[]? | .Target as $target | .Vulnerabilities[]?
+              | "::error title=\($image)::\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($target))"' \
+              report.json | tee -a findings.txt
           done
-          exit $failed
+          test ! -s findings.txt
       - name: Show container logs
         if: failure()
         run: docker compose logs --no-color --tail 100

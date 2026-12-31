@@ -41,6 +41,7 @@ interface StudioArtifactPanelProps {
   voiceProvider: "vbee" | "edge-tts";
   voiceSpeed: number;
   voiceStatus: string | null;
+  narrationMs: number | null;
   voiceAudioUrl: string | null;
   exportSettings: ExportSettings;
   exportProgress: number | null;
@@ -95,6 +96,7 @@ export function StudioArtifactPanel({
   voiceProvider,
   voiceSpeed,
   voiceStatus,
+  narrationMs,
   voiceAudioUrl,
   exportSettings,
   exportProgress,
@@ -520,7 +522,7 @@ export function StudioArtifactPanel({
 
               <div className="mt-3 mb-1.5 text-[11px] text-[#9c9a92]">A1 · NARRATION TRACK</div>
               <div className="flex h-8 items-center rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 font-mono text-[10.5px] text-sky-200">
-                {voiceStatus ? `Ready · ${voiceId.slice(0, 26)}` : "Chưa tổng hợp audio narration"}
+                {narrationMs !== null ? `Narration · ${(narrationMs / 1000).toFixed(1)}s` : "Chưa tổng hợp audio narration"}
               </div>
             </div>
 
@@ -599,7 +601,7 @@ export function StudioArtifactPanel({
             )}
 
             {exportStatus && (
-              <div className="rounded-xl border border-white/10 bg-[#22211e] p-3 text-[12px] text-[#e5b869]">
+              <div className="rounded-xl border border-white/10 bg-[#22211e] p-3 text-[12px] text-[#e5b869] break-all">
                 {exportStatus}
               </div>
             )}

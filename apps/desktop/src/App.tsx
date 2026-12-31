@@ -25,9 +25,9 @@ import type {
   VoiceOption,
 } from "./types";
 
-const API_BASE = "http://localhost:8080/api/v1";
-const WEB_BASE = "http://localhost:3000";
-const LOCAL_ENGINE = "http://127.0.0.1:18920";
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080/api/v1";
+const WEB_BASE = import.meta.env.VITE_WEB_URL || "http://localhost:3000";
+const LOCAL_ENGINE = import.meta.env.VITE_ENGINE_URL || "http://127.0.0.1:18920";
 
 async function readEngineToken(): Promise<string> {
   try {
@@ -50,8 +50,18 @@ async function engineFetch(path: string, body?: unknown): Promise<Response> {
   });
 }
 
+/** Reads a JSON reply, or throws with the reason the server gave. */
+async function readJson<T>(res: Response, fallback: string): Promise<T> {
+  const data = (await res.json().catch(() => ({}))) as { detail?: unknown; error?: unknown };
+  if (res.ok) return data as T;
+  // Validation errors carry a list of objects rather than a message
+  const reason = [data.detail, data.error].find((v) => typeof v === "string") as string | undefined;
+  throw new Error(reason ?? `${fallback} (HTTP ${res.status})`);
+}
+
 const PROJECTS_STORAGE_KEY = "erlangshen_desktop_projects_v1";
 const TOKEN_STORAGE_KEY = "erlangshen_desktop_token";
+const REFRESH_STORAGE_KEY = "erlangshen_desktop_refresh_token";
 const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
 
 const DEFAULT_VOICES: VoiceOption[] = [
@@ -73,49 +83,23 @@ const DEFAULT_EXPORT: ExportSettings = {
 const INITIAL_PROJECTS: StudioProject[] = [
   {
     id: "prj_01",
-    name: "Black Myth: Erlang Cut",
+    name: "Dự án đầu tiên",
     serverLabel: "Local Workstation",
     online: true,
     chats: [
       {
         id: "chat_01",
-        title: "Tóm tắt 90s phong cách điện ảnh",
+        title: "Phiên dựng phim mới",
         updatedAt: "Vừa xong",
-        videoPath: "D:/Footage/erlang_raw.mp4",
+        videoPath: "",
         youtubeUrl: "",
         messages: [],
-        scenes: [
-          { index: 1, start_ms: 0, end_ms: 11500, summary: "Wide establishing shot across misty cliffs", selected: true },
-          { index: 2, start_ms: 11500, end_ms: 26400, summary: "Close-up confrontation in golden light", selected: true },
-          { index: 3, start_ms: 26400, end_ms: 42000, summary: "Final crescendo & title reveal", selected: true },
-        ],
+        scenes: [],
         scriptText: "",
         tone: "cinematic",
         language: "vi",
         targetDurationSec: 90,
         exportSettings: { ...DEFAULT_EXPORT, outputPath: "prj_01_final.mp4" },
-      },
-    ],
-  },
-  {
-    id: "prj_02",
-    name: "Documentary Ep.04",
-    serverLabel: "Studio NAS Node",
-    online: false,
-    chats: [
-      {
-        id: "chat_02",
-        title: "Rough cut narration draft",
-        updatedAt: "Hôm qua",
-        videoPath: "//nas/films/ep04.mov",
-        youtubeUrl: "",
-        messages: [],
-        scenes: [],
-        scriptText: "",
-        tone: "documentary",
-        language: "vi",
-        targetDurationSec: 120,
-        exportSettings: { ...DEFAULT_EXPORT, outputPath: "prj_02_final.mp4" },
       },
     ],
   },
@@ -132,6 +116,12 @@ function loadInitialProjects(): StudioProject[] {
   }
 }
 
+/** fetch() reports an unreachable server as a bare TypeError. */
+function errorText(err: unknown): string {
+  if (err instanceof TypeError) return "Không kết nối được tới máy chủ hoặc Local Engine.";
+  return err instanceof Error ? err.message : "Đã xảy ra lỗi.";
+}
+
 export function App() {
   const [projects, setProjects] = useState<StudioProject[]>(loadInitialProjects);
   const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
@@ -141,7 +131,6 @@ export function App() {
   const [artifactTab, setArtifactTab] = useState<ArtifactTab>("scenes");
 
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState("gemini-4-hydrogen");
   const [sending, setSending] = useState(false);
   const [sceneThreshold, setSceneThreshold] = useState(0.3);
 
@@ -166,8 +155,8 @@ export function App() {
   const [voices, setVoices] = useState<VoiceOption[]>(DEFAULT_VOICES);
   const [presets, setPresets] = useState<PresetOption[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState("");
-  const [voiceId, setVoiceId] = useState("hn_male_phuthang_news_48k-fhg");
-  const [voiceProvider, setVoiceProvider] = useState<"vbee" | "edge-tts">("vbee");
+  const [voiceId, setVoiceId] = useState("vi-VN-NamMinhNeural");
+  const [voiceProvider, setVoiceProvider] = useState<"vbee" | "edge-tts">("edge-tts");
   const [voiceSpeed, setVoiceSpeed] = useState(1.0);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [voiceAudioUrl, setVoiceAudioUrl] = useState<string | null>(null);
@@ -229,11 +218,42 @@ export function App() {
     setEngine((prev) => ({ ...prev, online: false }));
   }
 
-  async function fetchEntitlements(token: string) {
-    try {
-      const res = await fetch(`${API_BASE}/auth/entitlements`, {
-        headers: { Authorization: `Bearer ${token}` },
+  function signOut() {
+    for (const key of [TOKEN_STORAGE_KEY, REFRESH_STORAGE_KEY, USER_STORAGE_KEY]) localStorage.removeItem(key);
+    setAccessToken(null);
+    setUserLabel(null);
+    setUserPlan(null);
+    setQuotaLabel(null);
+  }
+
+  /** Calls the API as the signed-in user, renewing the one-hour access token when it has expired. */
+  async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const send = () =>
+      fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY)}` },
       });
+    if (!localStorage.getItem(TOKEN_STORAGE_KEY)) throw new Error("Hãy đăng nhập để dùng tính năng AI.");
+    const res = await send();
+    if (res.status !== 401) return res;
+    const renewed = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: localStorage.getItem(REFRESH_STORAGE_KEY) ?? "" }),
+    });
+    if (renewed.status === 400 || renewed.status === 401) {
+      signOut();
+      throw new Error("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
+    }
+    const { access_token } = await readJson<{ access_token: string }>(renewed, "Không thể gia hạn phiên đăng nhập");
+    localStorage.setItem(TOKEN_STORAGE_KEY, access_token);
+    setAccessToken(access_token);
+    return send();
+  }
+
+  async function fetchEntitlements() {
+    try {
+      const res = await apiFetch("/auth/entitlements");
       if (!res.ok) return;
       const data = (await res.json()) as {
         plan: string;
@@ -271,7 +291,7 @@ export function App() {
       .catch(() => {});
 
     if (accessToken) {
-      fetchEntitlements(accessToken);
+      fetchEntitlements();
     }
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,7 +370,7 @@ export function App() {
       id: newId,
       title: "Phiên dựng phim mới",
       updatedAt: "Vừa xong",
-      videoPath: activeChat.videoPath || "D:/Footage/new_film.mp4",
+      videoPath: activeChat.videoPath,
       youtubeUrl: "",
       messages: [],
       scenes: activeChat.scenes,
@@ -488,33 +508,34 @@ export function App() {
     }
   }
 
+  /** Downloads the film, because scenes and exports are made from a local file. */
   async function ingestYoutube() {
     const url = (activeChat.youtubeUrl ?? "").trim();
-    if (!url || !engine.online) return;
-    const res = await engineFetch("/projects/ingest/youtube", { url, download: false });
-    if (res.ok) {
-      const data = (await res.json()) as {
+    if (!url) return;
+    try {
+      const data = await readJson<{
         title?: string;
         duration_ms?: number;
-        chapters?: Array<{ start_time: number; end_time: number; title: string }>;
-      };
+        local_path: string;
+        chapters: Array<{ start_time: number; end_time: number; title: string }>;
+      }>(await engineFetch("/projects/ingest/youtube", { url, download: true }), "Không thể tải video YouTube");
       pushUndoSnapshot();
-      const chapters = data.chapters ?? [];
-      const scenes: SceneItem[] = chapters.length
-        ? chapters.map((ch, idx) => ({
-            index: idx + 1,
-            start_ms: Math.round(ch.start_time * 1000),
-            end_ms: Math.round(ch.end_time * 1000),
-            summary: ch.title,
-            selected: true,
-          }))
-        : activeChat.scenes;
       updateActiveChat((c) => ({
         ...c,
         title: data.title ? data.title.slice(0, 38) : c.title,
         durationMs: data.duration_ms,
-        scenes,
+        videoPath: data.local_path,
+        scenes: data.chapters.map((ch, idx) => ({
+          index: idx + 1,
+          start_ms: Math.round(ch.start_time * 1000),
+          end_ms: Math.round(ch.end_time * 1000),
+          summary: ch.title,
+          selected: true,
+        })),
       }));
+      setOfflineBanner(null);
+    } catch (err) {
+      setOfflineBanner(errorText(err));
     }
   }
 
@@ -546,17 +567,15 @@ export function App() {
         const st = (await poll.json()) as {
           status: string;
           access_token?: string;
+          refresh_token?: string;
           user?: { email: string; display_name?: string };
         };
         if (st.status === "authorized" && st.access_token) {
           localStorage.setItem(TOKEN_STORAGE_KEY, st.access_token);
+          localStorage.setItem(REFRESH_STORAGE_KEY, st.refresh_token ?? "");
           setAccessToken(st.access_token);
-          await fetch(`${API_BASE}/auth/devices/register`, {
+          const device = await apiFetch("/auth/devices/register", {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${st.access_token}`,
-            },
             body: JSON.stringify({
               hwid,
               device_name: "Erlang Shen Desktop",
@@ -564,12 +583,13 @@ export function App() {
               arch: "x64",
               app_version: "v0.1.0",
             }),
-          }).catch(() => {});
+          });
           const label = st.user?.display_name || st.user?.email || "Authenticated";
           localStorage.setItem(USER_STORAGE_KEY, label);
           setUserLabel(label);
-          setAuthStatus("Licensed · Active");
-          await fetchEntitlements(st.access_token);
+          // The free plan has no workstation licence, but its AI features still work
+          setAuthStatus(device.ok ? "Licensed · Active" : "Đã đăng nhập · thiết bị chưa có bản quyền");
+          await fetchEntitlements();
           return;
         }
         if (st.status === "denied" || st.status === "expired") {
@@ -582,27 +602,24 @@ export function App() {
     }
   }
 
-  async function runSceneBreakdown() {
-    if (!engine.online) return;
-    const res = await engineFetch(`/projects/${activeProject.id}/scenes`, {
-      video_path: activeChat.videoPath,
-      threshold: sceneThreshold,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        scenes: Array<{ index: number; start_ms: number; end_ms: number; summary: string }>;
-      };
-      pushUndoSnapshot();
-      updateActiveChat((c) => ({ ...c, scenes: data.scenes.map((s) => ({ ...s, selected: true })) }));
-    }
+  async function runSceneBreakdown(): Promise<SceneItem[]> {
+    if (!activeChat.videoPath) throw new Error("Hãy chọn video nguồn trong Studio Panel trước.");
+    const data = await readJson<{ scenes: Array<Omit<SceneItem, "selected">>; duration_ms: number }>(
+      await engineFetch(`/projects/${activeProject.id}/scenes`, {
+        video_path: activeChat.videoPath,
+        threshold: sceneThreshold,
+      }),
+      "Không thể tách cảnh",
+    );
+    const scenes = data.scenes.map((s) => ({ ...s, selected: true }));
+    pushUndoSnapshot();
+    updateActiveChat((c) => ({ ...c, scenes, durationMs: data.duration_ms }));
+    return scenes;
   }
 
   async function generateScript(customPrompt = "") {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-    const res = await fetch(`${API_BASE}/ai/script/generate`, {
+    const res = await apiFetch("/ai/script/generate", {
       method: "POST",
-      headers,
       body: JSON.stringify({
         project_title: activeProject.name,
         language: activeChat.language ?? "vi",
@@ -613,58 +630,57 @@ export function App() {
         custom_prompt: customPrompt,
       }),
     });
-    if (res.status === 401) throw new Error("Hãy đăng nhập để dùng tính năng AI.");
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { detail?: string; error?: string };
-      throw new Error(err.detail ?? err.error ?? "Không thể kết nối AI Gateway (:8080)");
-    }
-    const data = (await res.json()) as {
-      full_script: string;
-      lines: unknown[];
-      credits_used: number;
-      provider?: string;
-    };
+    const data = await readJson<{ full_script: string; lines: unknown[]; credits_used: number; provider: string }>(
+      res,
+      "Không thể viết kịch bản",
+    );
     pushUndoSnapshot();
-    updateActiveChat((c) => ({ ...c, scriptText: data.full_script }));
-    if (accessToken) fetchEntitlements(accessToken);
+    // A voiceover of the previous script must not end up in the export
+    updateActiveChat((c) => ({ ...c, scriptText: data.full_script, narration: undefined }));
+    fetchEntitlements();
     return data;
   }
 
   async function synthesizeVoice() {
+    if (!activeChat.scriptText.trim()) throw new Error("Hãy viết kịch bản trước khi tạo giọng đọc.");
     setVoiceStatus("Đang tạo giọng đọc...");
     setVoiceAudioUrl(null);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-    const res = await fetch(`${API_BASE}/ai/voice/synthesize`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        text: activeChat.scriptText || "Erlang Shen Studio narration preview.",
-        provider: voiceProvider,
-        voice_id: voiceId,
-        speed: voiceSpeed,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        estimated_duration_ms: number;
-        mode: string;
-        audio_data_url?: string | null;
-        audio_url?: string | null;
-      };
-      setVoiceStatus(`Sẵn sàng (${(data.estimated_duration_ms / 1000).toFixed(1)}s · ${data.mode})`);
-      if (data.audio_data_url) setVoiceAudioUrl(data.audio_data_url);
-      else if (data.audio_url) setVoiceAudioUrl(data.audio_url);
-      if (accessToken) fetchEntitlements(accessToken);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      setVoiceStatus((err as { detail?: string }).detail ?? "Không thể gọi AI Gateway");
+    try {
+      const { audio_data_url } = await readJson<{ audio_data_url: string }>(
+        await apiFetch("/ai/voice/synthesize", {
+          method: "POST",
+          body: JSON.stringify({
+            text: activeChat.scriptText,
+            provider: voiceProvider,
+            voice_id: voiceId,
+            speed: voiceSpeed,
+          }),
+        }),
+        "Không thể tạo giọng đọc",
+      );
+      setVoiceAudioUrl(audio_data_url);
+      fetchEntitlements();
+      // The export runs in the local engine, which needs the voiceover as a file
+      const saved = await readJson<{ audio_path: string; duration_ms: number }>(
+        await engineFetch(`/projects/${activeProject.id}/narration`, { audio_data_url }),
+        "Không thể lưu giọng đọc",
+      );
+      updateActiveChat((c) => ({ ...c, narration: { path: saved.audio_path, durationMs: saved.duration_ms } }));
+      setVoiceStatus(`Sẵn sàng (${(saved.duration_ms / 1000).toFixed(1)}s) · sẽ được ghép khi xuất video`);
+    } catch (err) {
+      setVoiceStatus(errorText(err));
+      throw err;
     }
   }
 
   async function exportVideo() {
-    if (!engine.online) {
-      setExportStatus("Local Engine đang Offline.");
+    const clips = activeChat.scenes
+      .filter((s) => s.selected)
+      .map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms }));
+    if (!engine.online || !activeChat.videoPath || clips.length === 0) {
+      setExportStatus(
+        !engine.online ? "Local Engine đang Offline." : !activeChat.videoPath ? "Chưa chọn video nguồn." : "Chưa chọn cảnh nào.",
+      );
       return;
     }
     const cfg = activeChat.exportSettings ?? DEFAULT_EXPORT;
@@ -674,10 +690,11 @@ export function App() {
       source_path: activeChat.videoPath,
       output_path: cfg.outputPath || `${activeProject.id}_final.mp4`,
       resolution: cfg.resolution,
+      audio_path: activeChat.narration?.path,
       audio_ducking: cfg.audioDucking,
       narration_volume: cfg.narrationVolume,
       async_job: true,
-      clips: activeChat.scenes.filter((s) => s.selected).map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms })),
+      clips,
     });
     const data = (await res.json().catch(() => ({}))) as {
       job_id?: string;
@@ -757,13 +774,13 @@ export function App() {
     try {
       const lower = text.toLowerCase();
       if (lower.includes("cảnh") || lower.includes("scene")) {
-        await runSceneBreakdown();
+        const scenes = await runSceneBreakdown();
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã hoàn tất phân tích phân cảnh cho **${activeProject.name}** (${activeChat.scenes.length} cảnh chính). Mở Studio Panel để chọn, sắp xếp hoặc chỉnh sửa từng shot hình.`,
+          content: `Tôi đã tách **${activeProject.name}** thành ${scenes.length} cảnh. Mở Studio Panel để chọn, sắp xếp hoặc chỉnh sửa từng cảnh.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "Scene Breakdown", subtitle: `${activeChat.scenes.length} detected shots`, tab: "scenes" },
+          artifactCard: { title: "Scene Breakdown", subtitle: `${scenes.length} cảnh`, tab: "scenes" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("scenes");
@@ -773,7 +790,7 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã gửi yêu cầu tổng hợp giọng đọc qua **${voiceProvider}** (${voiceId}). Mở tab Voice để nghe thử hoặc đổi tốc độ đọc.`,
+          content: `Tôi đã tạo giọng đọc bằng **${voiceProvider}** (${voiceId}). Mở tab Voice để nghe thử hoặc đổi tốc độ đọc.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
           artifactCard: { title: "Voiceover Synthesis", subtitle: voiceId, tab: "voice" },
         };
@@ -785,9 +802,9 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits (${res.provider ?? model}).`,
+          content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits (${res.provider}).`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "AI Film Script", subtitle: `${res.lines.length} scenes · ${res.provider ?? model}`, tab: "script" },
+          artifactCard: { title: "AI Film Script", subtitle: `${res.lines.length} scenes · ${res.provider}`, tab: "script" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("script");
@@ -797,7 +814,7 @@ export function App() {
       const errMsg: ChatMessage = {
         id: `m_e_${Date.now()}`,
         role: "assistant",
-        content: err instanceof Error ? err.message : "Đã xảy ra lỗi khi gọi AI Gateway.",
+        content: errorText(err),
         timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
       };
       updateActiveChat((c) => ({ ...c, messages: [...c.messages, errMsg] }));
@@ -809,7 +826,7 @@ export function App() {
   const QUICK_CHIPS = [
     { label: "Phân tích Scene Breakdown", icon: Layers, prompt: "Phân tích và tách cảnh tự động cho video nguồn" },
     { label: "Viết kịch bản tóm tắt 90s", icon: Sparkles, prompt: "Viết kịch bản tóm tắt 90s phong cách điện ảnh" },
-    { label: "Tạo giọng đọc Vbee", icon: Mic, prompt: "Tạo giọng đọc Vbee tiếng Việt cho kịch bản hiện tại" },
+    { label: "Tạo giọng đọc", icon: Mic, prompt: "Tạo giọng đọc tiếng Việt cho kịch bản hiện tại" },
     { label: "Mở Timeline & Export", icon: Scissors, action: () => { setArtifactTab("timeline"); setArtifactOpen(true); } },
   ];
 
@@ -877,7 +894,7 @@ export function App() {
         {offlineBanner && (
           <div className="mx-6 mt-3 flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-200">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>{offlineBanner}</span>
+            <span className="min-w-0 break-words">{offlineBanner}</span>
           </div>
         )}
 
@@ -891,7 +908,7 @@ export function App() {
                 Hôm nay ngài muốn dựng thước phim nào?
               </h1>
               <p className="mt-2 max-w-md text-[13.5px] text-[#9c9a92]">
-                Local-first AI Director Studio · Đính kèm video nguồn hoặc YouTube URL, tách cảnh, viết kịch bản và lồng tiếng Vbee ngay tại đây.
+                Local-first AI Director Studio · Đính kèm video nguồn hoặc YouTube URL, tách cảnh, viết kịch bản và lồng tiếng ngay tại đây.
               </p>
 
               <div className="mt-8 w-full rounded-2xl border border-white/[0.11] bg-[#242320] p-3 shadow-2xl">
@@ -920,14 +937,6 @@ export function App() {
                         {activeChat.videoPath || "Attach video"}
                       </span>
                     </button>
-                    <select
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      className="rounded-lg bg-transparent px-2 py-1 text-[11.5px] text-[#9c9a92] outline-none hover:bg-white/[0.05]"
-                    >
-                      <option value="gemini-4-hydrogen" className="bg-[#242320]">Gemini 4 Hydrogen</option>
-                      <option value="local-whisper-v3" className="bg-[#242320]">Local ASR + Script</option>
-                    </select>
                   </div>
                   <button
                     type="button"
@@ -1055,6 +1064,7 @@ export function App() {
           voiceProvider={voiceProvider}
           voiceSpeed={voiceSpeed}
           voiceStatus={voiceStatus}
+          narrationMs={activeChat.narration?.durationMs ?? null}
           voiceAudioUrl={voiceAudioUrl}
           exportSettings={activeChat.exportSettings ?? DEFAULT_EXPORT}
           exportProgress={exportProgress}
@@ -1100,8 +1110,8 @@ export function App() {
             pushUndoSnapshot();
             updateActiveChat((c) => ({ ...c, scenes: c.scenes.filter((s) => s.index !== idx) }));
           }}
-          onDetectScenes={() => { runSceneBreakdown().catch(() => {}); }}
-          onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val }))}
+          onDetectScenes={() => { runSceneBreakdown().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
+          onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val, narration: undefined }))}
           onChangeTone={(val) => updateActiveChat((c) => ({ ...c, tone: val }))}
           onChangeLanguage={(val) => updateActiveChat((c) => ({ ...c, language: val }))}
           onChangeTargetDuration={(val) => updateActiveChat((c) => ({ ...c, targetDurationSec: val }))}
@@ -1113,7 +1123,7 @@ export function App() {
               setVoiceSpeed(p.default_tempo);
             }
           }}
-          onGenerateScript={() => { generateScript().catch(() => {}); }}
+          onGenerateScript={() => { generateScript().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
           onChangeVoiceId={(id, provider) => {
             setVoiceId(id);
             setVoiceProvider(provider);
@@ -1126,7 +1136,7 @@ export function App() {
               exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), ...patch },
             }))
           }
-          onExportVideo={() => { exportVideo().catch(() => {}); }}
+          onExportVideo={() => { exportVideo().catch((err) => { setExportProgress(null); setExportStatus(errorText(err)); }); }}
           onUndo={handleUndo}
           onRedo={handleRedo}
         />

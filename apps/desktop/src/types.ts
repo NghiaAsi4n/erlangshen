@@ -40,6 +40,8 @@ export interface ProjectChat {
   language?: "vi" | "en";
   targetDurationSec?: number;
   exportSettings?: ExportSettings;
+  /** Synthesized voiceover saved by the local engine. */
+  narration?: { path: string; durationMs: number };
 }
 
 export interface StudioProject {

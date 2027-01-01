@@ -91,3 +91,24 @@ def test_missing_input_is_an_error_not_sample_data():
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code in (404, 503)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "cp1258"])
+def test_srt_import_reads_common_vietnamese_encodings(tmp_path: Path, encoding):
+    srt_file = tmp_path / "phim.srt"
+    srt_file.write_bytes("1\n00:00:01,000 --> 00:00:02,000\nĐêm đó\n".encode(encoding))
+    res = transcribe_audio("prj", TranscribeRequest(video_path="", srt_path=str(srt_file)))
+    assert res["segments"] == [{"start_ms": 1000, "end_ms": 2000, "text": "Đêm đó"}]
+
+
+def test_webvtt_without_hours_and_with_styling():
+    vtt = "WEBVTT\n\n00:01.500 --> 00:04.000 align:start\n<i>Xin chào</i>\n"
+    assert parse_srt_segments(vtt) == [{"start_ms": 1500, "end_ms": 4000, "text": "Xin chào"}]
+
+
+def test_file_without_subtitles_is_an_error(tmp_path: Path):
+    srt_file = tmp_path / "notes.srt"
+    srt_file.write_text("just some notes", encoding="utf-8")
+    with pytest.raises(HTTPException) as exc:
+        transcribe_audio("prj", TranscribeRequest(video_path="", srt_path=str(srt_file)))
+    assert exc.value.status_code == 400

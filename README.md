@@ -118,7 +118,7 @@ Key environment variables:
 
 | Variable | Description |
 | :--- | :--- |
-| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode seeds public accounts and labels scripts written without an AI key as `offline-mock`. |
+| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode seeds public accounts and answers script requests without an AI key with a free placeholder labelled `offline-mock`. |
 | `JWT_SECRET` | **Required in production** (min 32 characters, not the dev default). Verified by every Node service. |
 | `INTERNAL_SERVICE_SECRET` | **Required in production** (same rules). Authenticates `/internal/*` routes and the user id the gateway passes to `ai-gateway-service`. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on an empty store outside development. Without a password, this admin signs in with the Google account of that address. |
@@ -136,6 +136,7 @@ Key environment variables:
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`; Gemini is tried first. Outside development, script generation answers 503 without one. A failed request is refunded. |
 | `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `gpt-4o-mini`). |
 | `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials. Edge-TTS voices need no key. |
+| `WHISPER_MODEL` | Speech recognition model of the local engine (default `small`, about 500 MB, downloaded on first use). `base` is faster, `medium` more accurate. |
 
 ### Google sign-in
 
@@ -144,6 +145,23 @@ People sign in, and sign up, with Google. The browser gets an ID token from Goog
 1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), configure the consent screen, then create an **OAuth client ID** of type **Web application**.
 2. Under **Authorized JavaScript origins** add `http://localhost` and `http://localhost:3000`, plus the public address of the web app when it is deployed.
 3. Put the client id in `.env` as `GOOGLE_CLIENT_ID` and restart the backend.
+
+### How a script is made
+
+The desktop app runs these steps; the first three happen on the user's computer and the film is never uploaded.
+
+1. FFmpeg cuts the film into scenes.
+2. The local engine writes down the dialogue with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or reads an `.srt` / `.vtt` file.
+3. The desktop app matches each line of dialogue to its scene.
+4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Gemini or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
+5. The timeline keeps the chosen scenes, and the export mixes the voiceover over them.
+
+The model does not see the picture. For a film with little dialogue, write a short note on each scene.
+
+### Plans and admin switches
+
+- `license-service` decides what a plan includes. The server enforces AI credits and Vbee voices. YouTube download, MP4 export, resolution, hardware encoding, scene reordering and the number of projects are checked by the desktop app, because that work happens on the user's own computer.
+- An admin can turn maintenance, new sign-ups, desktop sign-in and feedback on or off in the admin console; `api-gateway` enforces it.
 
 ---
 
@@ -233,8 +251,9 @@ python cli.py serve --host 127.0.0.1 --port 18920
 Run unit tests across all TypeScript and Python services:
 
 ```bash
-# TypeScript microservices (Vitest)
+# TypeScript microservices and desktop logic (Vitest)
 npm run test:services
+npm run test --workspace=@erlangshen/desktop
 
 # Python services (Pytest)
 (cd services/ai-gateway-service && python -m pytest)
@@ -253,7 +272,7 @@ npm run build:web
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
-Run the live end-to-end integration suite (spawns all 5 microservices + local engine and verifies gateway health, sign-in, plan upgrade, desktop pairing, HWID registration, cross-service AI quota deduction, and admin overview aggregation):
+Run the live end-to-end integration suite (spawns all 5 microservices + local engine and verifies gateway health, sign-in, plan upgrade, desktop pairing, HWID registration, plan and quota checks, admin overview and switches):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-e2e.ps1

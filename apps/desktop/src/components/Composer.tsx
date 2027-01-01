@@ -1,5 +1,6 @@
 import {
   ArrowUp,
+  Captions,
   ChevronDown,
   Folder,
   FolderOpen,
@@ -127,6 +128,7 @@ export function Composer({
                 <MenuItem icon={Link2} label="Thêm từ YouTube" onClick={() => { close(); onOpenStudio("scenes"); }} />
                 <MenuDivider />
                 <MenuItem icon={Layers} label="Tách cảnh tự động" onClick={() => { close(); onSend("Phân tích và tách cảnh tự động cho video nguồn"); }} />
+                <MenuItem icon={Captions} label="Nghe lời thoại của phim" onClick={() => { close(); onSend("Nhận dạng lời thoại của phim"); }} />
                 <MenuItem icon={Sparkles} label={`Viết kịch bản tóm tắt ${duration}s`} onClick={() => { close(); onSend(`Viết kịch bản tóm tắt ${duration}s phong cách ${TONE_LABELS[tone].toLowerCase()}`); }} />
                 <MenuItem icon={Mic} label="Tạo giọng đọc" onClick={() => { close(); onSend("Tạo giọng đọc tiếng Việt cho kịch bản hiện tại"); }} />
                 <MenuItem icon={Scissors} label="Mở timeline và xuất video" onClick={() => { close(); onOpenStudio("timeline"); }} />

@@ -159,10 +159,10 @@ def parse_showinfo_pts_ms(stderr_text: str) -> list[int]:
 
 
 def parse_srt_timestamp_ms(ts: str) -> int:
-    match = re.match(r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})", ts.strip())
+    match = re.match(r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{3})", ts.strip())  # WebVTT may leave the hours out
     if not match:
         return 0
-    hh, mm, ss, ms = map(int, match.groups())
+    hh, mm, ss, ms = (int(g or 0) for g in match.groups())
     return ((hh * 3600) + (mm * 60) + ss) * 1000 + ms
 
 
@@ -181,7 +181,7 @@ def parse_srt_segments(raw_text: str) -> list[dict]:
             continue
         start_ms = parse_srt_timestamp_ms(parts[0])
         end_ms = parse_srt_timestamp_ms(parts[1])
-        text = " ".join(lines[ts_idx + 1 :]).strip()
+        text = re.sub(r"<[^>]*>|\{\\[^}]*\}", "", " ".join(lines[ts_idx + 1 :])).strip()  # styling tags
         if text:
             segments.append({"start_ms": start_ms, "end_ms": max(end_ms, start_ms + 100), "text": text})
     return segments
@@ -227,8 +227,9 @@ class ThumbnailRequest(BaseModel):
 
 class TranscribeRequest(BaseModel):
     video_path: str
-    language: str = "vi"
+    language: str | None = None  # detected from the sound when not given
     srt_path: str | None = None
+    async_job: bool = False
 
 
 class NarrationRequest(BaseModel):
@@ -299,7 +300,7 @@ def health():
         "ffmpeg_available": has_binary("ffmpeg"),
         "ffprobe_available": has_binary("ffprobe"),
         "yt_dlp_available": has_module("yt_dlp") or has_binary("yt-dlp"),
-        "whisper_available": has_module("faster_whisper") or has_module("whisper") or has_binary("whisper"),
+        "whisper_available": has_module("faster_whisper"),
         "hw_encoders": hw,
         "recommended_encoder": hw[0] if hw else "libx264",
     }
@@ -416,43 +417,97 @@ def detect_scenes(project_id: str, req: SceneRequest):
     return {"project_id": project_id, "video_path": req.video_path, "duration_ms": duration_ms, "scenes": scenes}
 
 
+def read_subtitle_text(path: Path) -> str:
+    """Older Vietnamese subtitle files are often UTF-16 or Windows-1258 rather than UTF-8."""
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1258", errors="replace")
+
+
+@lru_cache(maxsize=1)
+def load_speech_model():
+    """Downloaded on first use. On the CPU, because a GPU also needs CUDA libraries that may be missing."""
+    from faster_whisper import WhisperModel  # type: ignore
+
+    return WhisperModel(os.getenv("WHISPER_MODEL") or "small", device="cpu", compute_type="int8")
+
+
+def decode_speech(video_path: str):
+    """Mono 16 kHz samples. FFmpeg does this because faster-whisper's own decoder breaks with newer PyAV versions."""
+    import numpy as np
+
+    cmd = ["ffmpeg", "-v", "error", "-i", video_path, "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0 or not proc.stdout:
+        raise RuntimeError(f"could not read the sound: {proc.stderr.decode('utf-8', 'replace')[-200:]}")
+    return np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768
+
+
+def recognize_speech(video_path: str, language: str | None, on_progress=lambda pct: None) -> dict:
+    # Skipping silence keeps the model from making up words over music; word timing puts a line in the right scene
+    raw_segs, info = load_speech_model().transcribe(decode_speech(video_path), language=language, vad_filter=True, word_timestamps=True)
+    segments = []
+    for s in raw_segs:
+        if s.text.strip():
+            segments.append({"start_ms": int(s.start * 1000), "end_ms": int(s.end * 1000), "text": s.text.strip()})
+        on_progress(min(99, int(s.end / max(1, info.duration) * 100)))
+    return {"mode": "faster-whisper", "language": info.language, "segments": segments}
+
+
+def _run_transcribe_job(job_id: str, req: TranscribeRequest) -> None:
+    def update(**values) -> None:
+        with JOBS_LOCK:
+            JOBS[job_id].update(values)
+
+    update(status="running")
+    try:
+        result = recognize_speech(req.video_path, req.language, lambda pct: update(progress_pct=pct))
+        update(status="completed", progress_pct=100, result=result)
+    except Exception as exc:
+        update(status="failed", error=f"Speech recognition failed: {exc}"[:400])
+
+
 @app.post("/projects/{project_id}/transcribe")
 def transcribe_audio(project_id: str, req: TranscribeRequest):
     if req.srt_path:
         require_file(req.srt_path, "Subtitle file")
-        raw = Path(req.srt_path).read_text(encoding="utf-8-sig", errors="replace")
+        segments = parse_srt_segments(read_subtitle_text(Path(req.srt_path)))
+        if not segments:
+            raise HTTPException(status_code=400, detail="No subtitles were found in this file")
         return {
             "project_id": project_id,
             "mode": "srt-import",
             "language": req.language,
-            "text": raw[:8000],
-            "segments": parse_srt_segments(raw),
+            "segments": segments,
         }
 
     require_file(req.video_path, "Video file")
+    require_tools("ffmpeg", "ffprobe")
     if not has_module("faster_whisper"):
         raise HTTPException(
             status_code=503,
             detail="Speech recognition is not installed. Run `pip install faster-whisper`, or import an .srt file.",
         )
-    from faster_whisper import WhisperModel  # type: ignore
+    if not has_stream(probe_media(req.video_path), "audio"):
+        raise HTTPException(status_code=400, detail="The film has no sound")
 
+    if req.async_job:
+        job_id = f"job_{uuid.uuid4().hex[:10]}"
+        with JOBS_LOCK:
+            JOBS[job_id] = {
+                "job_id": job_id, "project_id": project_id, "status": "queued", "progress_pct": 0,
+                "error": None, "result": None, "created_at": time.time(),
+            }
+        threading.Thread(target=_run_transcribe_job, args=(job_id, req), daemon=True).start()
+        return {"job_id": job_id, "status": "queued"}
     try:
-        model = WhisperModel(os.getenv("WHISPER_MODEL", "base"), compute_type="int8")
-        raw_segs, info = model.transcribe(req.video_path, language=req.language)
-        segments = [
-            {"start_ms": int(s.start * 1000), "end_ms": int(s.end * 1000), "text": s.text.strip()}
-            for s in raw_segs
-            if s.text.strip()
-        ]
+        return {"project_id": project_id, **recognize_speech(req.video_path, req.language)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Speech recognition failed: {exc}") from exc
-    return {
-        "project_id": project_id,
-        "mode": "faster-whisper",
-        "language": getattr(info, "language", req.language),
-        "segments": segments,
-    }
 
 
 @app.post("/projects/{project_id}/narration")

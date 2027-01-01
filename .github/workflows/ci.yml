@@ -104,6 +104,7 @@ jobs:
         shell: powershell
         run: .\scripts\verify-e2e.ps1
       # Tauri embeds the built frontend at compile time, so it has to exist first
+      - run: npm run test --workspace=@erlangshen/desktop
       - run: npm run build:desktop
       - run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 

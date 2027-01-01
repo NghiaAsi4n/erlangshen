@@ -3,21 +3,27 @@ import base64
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
+from app import main
 from app.main import (
     ExportRequest,
     NarrationRequest,
     SceneRequest,
+    TranscribeRequest,
     detect_scenes,
     export_timeline,
+    get_job,
     has_stream,
     media_duration_ms,
     probe_media,
     save_narration,
+    transcribe_audio,
 )
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is not installed")
@@ -122,3 +128,44 @@ def test_bad_media_is_rejected(media, projects):
         with pytest.raises(HTTPException) as exc:
             export(media, clips, **options)
         assert exc.value.status_code in (400, 404)
+
+
+class FakeSpeechModel:
+    """Stands in for the real model, which is a large download."""
+
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+
+    def transcribe(self, samples, **options):
+        assert abs(len(samples) / 16000 - 6) < 0.2 and abs(samples).max() > 0.05
+        if self.error:
+            raise self.error
+        parts = [SimpleNamespace(start=0.5, end=1.5, text=" Xin chào "), SimpleNamespace(start=2, end=3, text="  ")]
+        return iter(parts), SimpleNamespace(language="vi", duration=6.0)
+
+
+def wait_for(job_id: str) -> dict:
+    deadline = time.monotonic() + 10
+    while (job := get_job(job_id))["status"] in ("queued", "running") and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return job
+
+
+def test_speech_recognition_reports_through_a_job(media, monkeypatch):
+    monkeypatch.setattr(main, "has_module", lambda name: True)
+    request = TranscribeRequest(video_path=str(media / "film.mp4"), async_job=True)
+    monkeypatch.setattr(main, "load_speech_model", FakeSpeechModel)
+    job = wait_for(transcribe_audio("prj", request)["job_id"])
+    assert (job["status"], job["progress_pct"]) == ("completed", 100)
+    assert job["result"]["segments"] == [{"start_ms": 500, "end_ms": 1500, "text": "Xin chào"}]
+
+    monkeypatch.setattr(main, "load_speech_model", lambda: FakeSpeechModel(RuntimeError("no model")))
+    job = wait_for(transcribe_audio("prj", request)["job_id"])
+    assert job["status"] == "failed" and "no model" in job["error"]
+
+
+def test_silent_film_cannot_be_transcribed(media, monkeypatch):
+    monkeypatch.setattr(main, "has_module", lambda name: True)
+    with pytest.raises(HTTPException) as exc:
+        transcribe_audio("prj", TranscribeRequest(video_path=str(media / "silent.mp4")))
+    assert exc.value.status_code == 400

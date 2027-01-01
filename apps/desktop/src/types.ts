@@ -4,7 +4,13 @@ export interface SceneItem {
   end_ms: number;
   summary: string;
   selected: boolean;
-  thumbnailUrl?: string;
+}
+
+/** One spoken line of the film, from speech recognition or a subtitle file. */
+export interface DialogueLine {
+  start_ms: number;
+  end_ms: number;
+  text: string;
 }
 
 export interface ChatMessage {
@@ -35,6 +41,8 @@ export interface ProjectChat {
   durationMs?: number;
   messages: ChatMessage[];
   scenes: SceneItem[];
+  /** Missing until the film has been listened to; empty when nobody speaks. */
+  dialogue?: DialogueLine[];
   scriptText: string;
   tone?: "cinematic" | "dramatic" | "documentary" | "fast-paced";
   language?: "vi" | "en";

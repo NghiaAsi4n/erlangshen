@@ -6,7 +6,12 @@ from app import main
 
 client = TestClient(main.app)
 TRUSTED = {"x-user-id": "usr_test", "x-internal-service-secret": main.INTERNAL_SECRET}
-SCRIPT = {"project_title": "Erlang Shen Demo", "language": "vi", "tone": "cinematic"}
+SCENES = [
+    {"index": 1, "start_ms": 0, "end_ms": 40_000, "summary": "Shot 01", "transcript": "Ta là Nhị Lang."},
+    {"index": 2, "start_ms": 40_000, "end_ms": 80_000, "summary": "Shot 02"},
+    {"index": 5, "start_ms": 80_000, "end_ms": 120_000, "summary": "Trận chiến cuối"},
+]
+SCRIPT = {"project_title": "Erlang Shen Demo", "language": "vi", "tone": "cinematic", "scenes": SCENES}
 
 
 def test_public_catalog_routes():
@@ -18,10 +23,11 @@ def test_public_catalog_routes():
     assert providers == {"vbee", "edge-tts"}
 
 
-def test_dev_mode_without_keys_is_labelled_as_mock():
+def test_dev_mode_without_keys_is_labelled_as_mock_and_free(ledger):
     s = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED)
     assert s.status_code == 200
-    assert (s.json()["mode"], len(s.json()["lines"])) == ("offline-mock", 3)
+    assert (s.json()["mode"], len(s.json()["lines"]), s.json()["credits_used"]) == ("offline-mock", 3, 0)
+    assert ledger == []
     v = client.post("/ai/voice/synthesize", json={"text": "Xin chào", "provider": "vbee"}, headers=TRUSTED)
     assert v.status_code == 503
 
@@ -44,17 +50,40 @@ def gemini(text):
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
 
 
-def test_live_script_returns_the_models_lines(monkeypatch, ledger):
+def test_live_script_keeps_the_scenes_the_model_chose_in_film_order(monkeypatch, ledger):
+    prompts = []
+
+    def post(url, **kw):
+        prompts.append(kw["json"]["contents"][0]["parts"][0]["text"])
+        return gemini('```json\n[{"scene": 5, "narration": "Kết"}, {"scene": 1, "narration": "Mở"}]\n```')
+
     monkeypatch.setenv("GEMINI_API_KEY", "key")
-    monkeypatch.setattr(main.httpx, "post", lambda url, **kw: gemini('```json\n["Một", "Hai", "Ba"]\n```'))
+    monkeypatch.setattr(main.httpx, "post", post)
     body = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
     assert (body["mode"], body["provider"]) == ("live", "gemini")
-    assert [line["narration"] for line in body["lines"]] == ["Một", "Hai", "Ba"]
-    assert body["full_script"] == "Một\n\nHai\n\nBa"
+    assert [(line["scene_index"], line["narration"]) for line in body["lines"]] == [(1, "Mở"), (5, "Kết")]
+    assert body["full_script"] == "Mở\n\nKết"
     assert ledger == [body["credits_used"]]
+    assert "Ta là Nhị Lang." in prompts[0] and "Choose the ones" in prompts[0]
 
 
-@pytest.mark.parametrize("reply", [httpx.Response(500), httpx.ReadTimeout("slow"), gemini("not json"), gemini('["Một"]')])
+def test_short_film_uses_every_scene():
+    req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
+    assert "Use every scene." in main._script_prompt(req, "cinematic", "")
+
+
+def test_script_needs_real_scenes_and_its_price_is_capped(monkeypatch, ledger):
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main.httpx, "post", lambda url, **kw: gemini('[{"scene": 7, "narration": "Một"}]'))
+    shots = [{"index": i, "start_ms": i * 1000, "end_ms": i * 1000 + 999} for i in range(900)]
+    for scenes, status in [([], 422), ([SCENES[0], SCENES[0]], 422), (shots, 200)]:
+        res = client.post("/ai/script/generate", json={**SCRIPT, "scenes": scenes}, headers=TRUSTED)
+        assert res.status_code == status
+    assert ledger == [main.MAX_SCRIPT_CREDITS]
+
+
+@pytest.mark.parametrize("reply", [httpx.Response(500), httpx.ReadTimeout("slow"), gemini("not json"), gemini("[]"),
+                                   gemini('["Một"]'), gemini('[{"scene": 9, "narration": "Một"}]')])
 def test_failed_script_is_an_error_and_refunded(monkeypatch, ledger, reply):
     def post(url, **kwargs):
         if isinstance(reply, Exception):
@@ -79,6 +108,32 @@ def test_voice_returns_audio_or_refunds(monkeypatch, ledger):
     monkeypatch.setattr(main, "_edge_tts", fail)
     assert client.post("/ai/voice/synthesize", json=body, headers=TRUSTED).status_code == 502
     assert sum(ledger) == ok.json()["credits_used"]
+
+
+def test_dropped_voice_connection_is_retried(monkeypatch):
+    import edge_tts
+
+    calls = []
+
+    class Communicate:
+        def __init__(self, **options):
+            calls.append(options)
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"half"}
+            if len(calls) < succeeds_at:
+                raise ConnectionError
+            yield {"type": "audio", "data": b"+rest"}
+
+    monkeypatch.setattr(edge_tts, "Communicate", Communicate)
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    succeeds_at = 3
+    assert main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0) == b"half+rest"
+    calls.clear()
+    succeeds_at = 99
+    with pytest.raises(main.ProviderError):
+        main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0)
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize(
@@ -109,6 +164,8 @@ def test_quota_fails_closed(monkeypatch, upstream, expected):
         return upstream
 
     monkeypatch.setenv("LICENSE_SERVICE_URL", "http://license")
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main, "_call_gemini", lambda prompt, model: '[{"scene": 1, "narration": "Một"}]')
     monkeypatch.setattr(main.httpx, "post", fake_post)
     assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == expected
     assert sent["x-internal-service-secret"] == main.INTERNAL_SECRET

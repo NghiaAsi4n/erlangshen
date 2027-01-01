@@ -67,51 +67,71 @@ fn open_external_url(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn pick_video_file() -> Result<Option<String>, String> {
+/// Runs a dialog script without a console window. Without UTF-8 output, Vietnamese file names arrive garbled.
+#[cfg(target_os = "windows")]
+fn run_dialog(script: &str) -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n{script}");
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok(if path.is_empty() { None } else { Some(path) })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn run_dialog(mut dialog: Command) -> Result<Option<String>, String> {
+    let out = dialog.output().map_err(|e| e.to_string())?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok(if !out.status.success() || path.is_empty() { None } else { Some(path) })
+}
+
+/// `extensions` are fixed in this file, never user input.
+fn pick_file(title: &str, extensions: &[&str]) -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
-        let script = r#"
+        let filter = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+        run_dialog(&format!(
+            r#"
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.OpenFileDialog
-$d.Title = 'Select Source Video'
-$d.Filter = 'Video Files (*.mp4;*.mov;*.mkv;*.avi;*.webm)|*.mp4;*.mov;*.mkv;*.avi;*.webm|All Files (*.*)|*.*'
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }
-"#;
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", script])
-            .output()
-            .map_err(|e| e.to_string())?;
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        return Ok(if path.is_empty() { None } else { Some(path) });
+$d.Title = '{title}'
+$d.Filter = '{title} ({filter})|{filter}|All Files (*.*)|*.*'
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}
+"#
+        ))
     }
     #[cfg(target_os = "macos")]
     {
-        let out = Command::new("osascript")
-            .args(["-e", "POSIX path of (choose file of type {\"public.movie\"})"])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Ok(None);
-        }
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        return Ok(if path.is_empty() { None } else { Some(path) });
+        let types = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", ");
+        let mut dialog = Command::new("osascript");
+        dialog.args(["-e", &format!("POSIX path of (choose file with prompt \"{title}\" of type {{{types}}})")]);
+        run_dialog(dialog)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let out = Command::new("zenity")
-            .args(["--file-selection", "--title=Select Source Video"])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Ok(None);
-        }
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        return Ok(if path.is_empty() { None } else { Some(path) });
+        let filter = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(" ");
+        let mut dialog = Command::new("zenity");
+        dialog.args(["--file-selection", &format!("--title={title}"), &format!("--file-filter={filter}")]);
+        run_dialog(dialog)
     }
 }
 
-#[tauri::command]
+// Async, so an open dialog does not freeze the window
+#[tauri::command(async)]
+fn pick_video_file() -> Result<Option<String>, String> {
+    pick_file("Select Source Video", &["mp4", "mov", "mkv", "avi", "webm"])
+}
+
+#[tauri::command(async)]
+fn pick_subtitle_file() -> Result<Option<String>, String> {
+    pick_file("Select Subtitles", &["srt", "vtt"])
+}
+
+#[tauri::command(async)]
 fn pick_save_path(default_name: String) -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
@@ -126,22 +146,17 @@ Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.SaveFileDialog
 $d.Title = 'Export MP4 Output'
 $d.FileName = '{}'
-$d.Filter = 'MP4 Video (*.mp4)|*.mp4|Erlang Shen Project (*.esproj)|*.esproj|All Files (*.*)|*.*'
+$d.Filter = 'MP4 Video (*.mp4)|*.mp4'
 if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}
 "#,
             safe_name
         );
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", &script])
-            .output()
-            .map_err(|e| e.to_string())?;
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        return Ok(if path.is_empty() { None } else { Some(path) });
+        run_dialog(&script)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = default_name;
-        Ok(None)
+        Err("Type the output path instead; this system has no save dialog yet".to_string())
     }
 }
 
@@ -213,6 +228,7 @@ pub fn run() {
             get_engine_token,
             open_external_url,
             pick_video_file,
+            pick_subtitle_file,
             pick_save_path,
             save_local_project,
             delete_local_project,

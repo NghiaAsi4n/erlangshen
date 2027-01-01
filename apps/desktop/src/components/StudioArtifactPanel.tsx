@@ -22,6 +22,9 @@ import type {
   SceneItem,
   VoiceOption,
 } from "../types";
+import type { PlanEntitlements } from "@erlangshen/contracts";
+import type { DialogueLine } from "../types";
+import { exportRefusal, sceneDialogue } from "../studio";
 
 interface StudioArtifactPanelProps {
   projectName: string;
@@ -30,6 +33,10 @@ interface StudioArtifactPanelProps {
   sceneThreshold: number;
   tab: ArtifactTab;
   scenes: SceneItem[];
+  dialogue?: DialogueLine[];
+  /** What is running now; only one step runs at a time. */
+  busyStep: string | null;
+  entitlements: PlanEntitlements;
   scriptText: string;
   tone: "cinematic" | "dramatic" | "documentary" | "fast-paced";
   language: "vi" | "en";
@@ -56,6 +63,9 @@ interface StudioArtifactPanelProps {
   onPickVideoFile: () => void;
   onChangeYoutubeUrl: (val: string) => void;
   onIngestYoutube: () => void;
+  onRecognizeDialogue: () => void;
+  onImportSubtitles: () => void;
+  onPickOutputPath: () => void;
   onChangeThreshold: (val: number) => void;
   onToggleScene: (index: number) => void;
   onUpdateSceneSummary: (index: number, summary: string) => void;
@@ -85,6 +95,9 @@ export function StudioArtifactPanel({
   sceneThreshold,
   tab,
   scenes,
+  dialogue,
+  busyStep,
+  entitlements,
   scriptText,
   tone,
   language,
@@ -111,6 +124,9 @@ export function StudioArtifactPanel({
   onPickVideoFile,
   onChangeYoutubeUrl,
   onIngestYoutube,
+  onRecognizeDialogue,
+  onImportSubtitles,
+  onPickOutputPath,
   onChangeThreshold,
   onToggleScene,
   onUpdateSceneSummary,
@@ -139,6 +155,7 @@ export function StudioArtifactPanel({
     { id: "timeline", label: "Timeline", icon: Scissors },
   ];
 
+  const busy = busyStep !== null;
   const selectedScenes = scenes.filter((s) => s.selected);
   const totalDurationSec = selectedScenes.reduce((acc, s) => acc + Math.max(0, (s.end_ms - s.start_ms) / 1000), 0);
   const wordCount = scriptText.trim() ? scriptText.trim().split(/\s+/).length : 0;
@@ -205,6 +222,12 @@ export function StudioArtifactPanel({
         })}
       </div>
 
+      {busyStep && (
+        <div role="status" className="border-b border-line bg-rail px-4 py-2 text-[12px] text-muted">
+          {busyStep}
+        </div>
+      )}
+
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4">
         {tab === "scenes" && (
@@ -240,8 +263,9 @@ export function StudioArtifactPanel({
                 />
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={onIngestYoutube}
-                  className="shrink-0 rounded-md border border-ink/25 bg-hover px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-active"
+                  className="disabled:opacity-40 shrink-0 rounded-md border border-ink/25 bg-hover px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-active"
                 >
                   Tải về
                 </button>
@@ -262,12 +286,39 @@ export function StudioArtifactPanel({
                 </label>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={onDetectScenes}
-                  className="rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
+                  className="disabled:opacity-40 rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
                 >
                   Tách cảnh
                 </button>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-canvas p-3 text-[11.5px] text-muted">
+              <span>
+                Lời thoại:{" "}
+                {dialogue ? (dialogue.length ? `${dialogue.length} câu` : "phim không có lời thoại") : "chưa có"}
+              </span>
+              <span className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy || !videoPath}
+                  onClick={onImportSubtitles}
+                  className="rounded-md border border-line px-2.5 py-1 text-[11px] text-ink hover:bg-hover disabled:opacity-40"
+                >
+                  Nhập phụ đề
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !videoPath}
+                  onClick={onRecognizeDialogue}
+                  title="Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB."
+                  className="rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-white hover:bg-ink/85 disabled:opacity-40"
+                >
+                  Nghe lời thoại
+                </button>
+              </span>
             </div>
 
             <div className="flex items-center justify-between text-[11.5px] text-muted">
@@ -337,8 +388,12 @@ export function StudioArtifactPanel({
                   <input
                     value={sc.summary}
                     onChange={(e) => onUpdateSceneSummary(sc.index, e.target.value)}
+                    aria-label={`Ghi chú cảnh ${sc.index}`}
                     className="mt-2 w-full rounded border border-transparent bg-rail px-2 py-1 text-[12.5px] text-ink outline-none focus:border-ink/40"
                   />
+                  {dialogue && sceneDialogue(sc, dialogue) && (
+                    <p className="mt-1.5 line-clamp-3 px-2 text-[11.5px] leading-relaxed text-muted">“{sceneDialogue(sc, dialogue)}”</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -398,8 +453,9 @@ export function StudioArtifactPanel({
               </label>
               <button
                 type="button"
+                disabled={busy}
                 onClick={onGenerateScript}
-                className="rounded-md bg-ink px-3 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
+                className="disabled:opacity-40 rounded-md bg-ink px-3 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
               >
                 Viết kịch bản
               </button>
@@ -457,8 +513,9 @@ export function StudioArtifactPanel({
 
             <button
               type="button"
+              disabled={busy}
               onClick={onSynthesizeVoice}
-              className="inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-[12.5px] font-medium text-white hover:bg-ink/85"
+              className="disabled:opacity-40 inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-[12.5px] font-medium text-white hover:bg-ink/85"
             >
               <Play className="h-3.5 w-3.5" />
               Tổng hợp giọng đọc ({voiceProvider})
@@ -572,21 +629,34 @@ export function StudioArtifactPanel({
 
               <div>
                 <label className="mb-1 block text-[11px] text-muted">Đường dẫn file MP4</label>
-                <input
-                  value={exportSettings.outputPath}
-                  onChange={(e) => onChangeExportSettings({ outputPath: e.target.value })}
-                  className="w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink"
-                />
+                <div className="flex gap-2">
+                  <input
+                    value={exportSettings.outputPath}
+                    onChange={(e) => onChangeExportSettings({ outputPath: e.target.value })}
+                    className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink"
+                  />
+                  <button
+                    type="button"
+                    onClick={onPickOutputPath}
+                    className="shrink-0 rounded-md border border-line bg-hover px-2.5 py-1.5 text-[11px] text-ink"
+                  >
+                    Chọn nơi lưu
+                  </button>
+                </div>
               </div>
             </div>
 
             <button
               type="button"
+              disabled={busy}
               onClick={onExportVideo}
-              className="w-full rounded-lg bg-ink py-2.5 text-[12.5px] font-medium text-white hover:bg-ink/85"
+              className="disabled:opacity-40 w-full rounded-lg bg-ink py-2.5 text-[12.5px] font-medium text-white hover:bg-ink/85"
             >
-              Xuất MP4 ({exportSettings.resolution.toUpperCase()} · {recommendedEncoder})
+              Xuất MP4 ({exportSettings.resolution.toUpperCase()} · {entitlements.hardwareAcceleration ? recommendedEncoder : "libx264"})
             </button>
+            {exportRefusal(entitlements, exportSettings.resolution) && (
+              <p className="text-[11.5px] text-muted">{exportRefusal(entitlements, exportSettings.resolution)}</p>
+            )}
 
             {exportProgress !== null && (
               <div className="space-y-1">

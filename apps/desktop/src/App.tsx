@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { APP_VERSION, PLAN_ENTITLEMENTS, type PlanEntitlements, type PublicSystemInfo } from "@erlangshen/contracts";
 import { Film, WifiOff } from "lucide-react";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
@@ -7,9 +8,11 @@ import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
+import { exportRefusal, isOlderVersion, readIntent, sceneDialogue } from "./studio";
 import type {
   ArtifactTab,
   ChatMessage,
+  DialogueLine,
   EngineCapabilities,
   ExportSettings,
   PresetOption,
@@ -138,6 +141,8 @@ export function App() {
   const [prompt, setPrompt] = useState("");
   /** Chat whose request is running, or null. */
   const [busyChatId, setBusyChatId] = useState<string | null>(null);
+  const [busyStep, setBusyStep] = useState("");
+  const busyRef = useRef(false);
   const [sceneThreshold, setSceneThreshold] = useState(0.3);
 
   const [engine, setEngine] = useState<EngineCapabilities>({
@@ -154,6 +159,7 @@ export function App() {
   const [accessToken, setAccessToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
   const [userLabel, setUserLabel] = useState<string | null>(() => localStorage.getItem(USER_STORAGE_KEY));
   const [userPlan, setUserPlan] = useState<string | null>(null);
+  const [entitlements, setEntitlements] = useState<PlanEntitlements>(PLAN_ENTITLEMENTS.free);
   const [quotaLabel, setQuotaLabel] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [offlineBanner, setOfflineBanner] = useState<string | null>(null);
@@ -283,6 +289,7 @@ export function App() {
     setAccessToken(null);
     setUserLabel(null);
     setUserPlan(null);
+    setEntitlements(PLAN_ENTITLEMENTS.free);
     setQuotaLabel(null);
     setAuthStatus(null);
   }
@@ -294,7 +301,7 @@ export function App() {
         ...init,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY)}` },
       });
-    if (!localStorage.getItem(TOKEN_STORAGE_KEY)) throw new Error("Hãy đăng nhập để dùng tính năng AI.");
+    if (!localStorage.getItem(TOKEN_STORAGE_KEY)) throw new Error("Hãy đăng nhập để dùng tính năng này.");
     const res = await send();
     if (res.status !== 401) return res;
     const renewed = await fetch(`${API_BASE}/auth/refresh`, {
@@ -312,19 +319,31 @@ export function App() {
     return send();
   }
 
+  /** Asks the server each time, so a changed plan counts at once and an unreachable server means no. */
+  async function currentPlan(): Promise<PlanEntitlements> {
+    const data = await readJson<{
+      plan: string;
+      entitlements: PlanEntitlements;
+      quota: { remaining: number; limit: number };
+    }>(await apiFetch("/auth/entitlements"), "Không thể kiểm tra gói dịch vụ");
+    setUserPlan(data.plan);
+    setEntitlements(data.entitlements);
+    setQuotaLabel(`${data.quota.remaining.toLocaleString("vi-VN")} / ${data.quota.limit.toLocaleString("vi-VN")} credits`);
+    return data.entitlements;
+  }
+
   async function fetchEntitlements() {
-    try {
-      const res = await apiFetch("/auth/entitlements");
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        plan: string;
-        quota: { remaining: number; limit: number };
-      };
-      setUserPlan(data.plan);
-      setQuotaLabel(`${data.quota.remaining.toLocaleString("vi-VN")} / ${data.quota.limit.toLocaleString("vi-VN")} credits`);
-    } catch {
-      // ignore offline
-    }
+    await currentPlan().catch(() => {}); // only refreshes what is shown
+  }
+
+  async function checkSystem() {
+    const res = await fetch(`${API_BASE}/public/system`);
+    if (!res.ok) return;
+    const system = (await res.json()) as PublicSystemInfo;
+    if (system.maintenance_mode) setOfflineBanner("Máy chủ đang bảo trì. Các tính năng cần đăng nhập tạm thời không dùng được.");
+    else if (isOlderVersion(APP_VERSION, system.min_desktop_version)) {
+      setOfflineBanner(`Phiên bản ${APP_VERSION} đã cũ. Hãy cập nhật lên bản ${system.min_desktop_version} trở lên.`);
+    } else if (system.announcement.enabled && system.announcement.text_vi) setOfflineBanner(system.announcement.text_vi);
   }
 
   useEffect(() => {
@@ -336,6 +355,8 @@ export function App() {
         if (id) setHwid(id);
       })
       .catch(() => {});
+
+    checkSystem().catch(() => {});
 
     fetch(`${API_BASE}/ai/voices`)
       .then((r) => (r.ok ? r.json() : null))
@@ -434,6 +455,7 @@ export function App() {
       youtubeUrl: "",
       messages: [],
       scenes: activeChat.scenes,
+      dialogue: activeChat.dialogue,
       scriptText: "",
       tone: "cinematic",
       language: "vi",
@@ -447,7 +469,14 @@ export function App() {
     setOfflineBanner(null);
   }
 
+  function projectLimitReached(): boolean {
+    if (projects.length < entitlements.maxProjects) return false;
+    setOfflineBanner(`Gói hiện tại cho tối đa ${entitlements.maxProjects} dự án. Hãy xoá bớt dự án hoặc nâng cấp gói.`);
+    return true;
+  }
+
   function handleNewProject() {
+    if (projectLimitReached()) return;
     const pid = `prj_${Date.now().toString(36)}`;
     const cid = `chat_${Date.now().toString(36)}`;
     const created: StudioProject = {
@@ -500,6 +529,7 @@ export function App() {
       video_path: activeChat.videoPath,
       youtube_url: activeChat.youtubeUrl || null,
       scenes: activeChat.scenes,
+      dialogue: activeChat.dialogue,
       script_text: activeChat.scriptText,
       voice: { provider: voiceProvider, voice_id: voiceId, speed: voiceSpeed },
       export_settings: activeChat.exportSettings ?? DEFAULT_EXPORT,
@@ -515,6 +545,7 @@ export function App() {
   }
 
   function handleImportEsproj(jsonText: string) {
+    if (projectLimitReached()) return;
     try {
       const m = JSON.parse(jsonText) as {
         id?: string;
@@ -522,6 +553,7 @@ export function App() {
         video_path?: string;
         youtube_url?: string;
         scenes?: SceneItem[];
+        dialogue?: DialogueLine[];
         script_text?: string;
       };
       const pid = m.id || `prj_imp_${Date.now().toString(36)}`;
@@ -540,6 +572,7 @@ export function App() {
             youtubeUrl: m.youtube_url ?? "",
             messages: [],
             scenes: Array.isArray(m.scenes) ? m.scenes : [],
+            dialogue: Array.isArray(m.dialogue) ? m.dialogue : undefined,
             scriptText: m.script_text ?? "",
             tone: "cinematic",
             language: "vi",
@@ -552,7 +585,7 @@ export function App() {
       setActiveProjectId(pid);
       setActiveChatId(cid);
     } catch {
-      // ignore invalid JSON
+      setOfflineBanner("File dự án không hợp lệ.");
     }
   }
 
@@ -568,12 +601,38 @@ export function App() {
     setArtifactOpen(true);
   }
 
+  /** Scenes, dialogue and voiceover belong to one film, so another film starts without them. */
+  function setVideoPath(path: string) {
+    if (path === activeChat.videoPath) return;
+    setUndoStack([]);
+    setRedoStack([]);
+    updateActiveChat((c) => ({ ...c, videoPath: path, durationMs: undefined, scenes: [], dialogue: undefined, narration: undefined }));
+  }
+
+  /** Runs one studio step at a time; a second click must not charge or render twice. */
+  async function runStep(step: string, work: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusyChatId(activeChat.id);
+    setBusyStep(step);
+    setOfflineBanner(null);
+    try {
+      await work();
+    } catch (err) {
+      setOfflineBanner(errorText(err));
+    } finally {
+      busyRef.current = false;
+      setBusyChatId(null);
+      setBusyStep("");
+    }
+  }
+
   async function pickVideoFile() {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const picked = await invoke<string | null>("pick_video_file");
       if (picked) {
-        updateActiveChat((c) => ({ ...c, videoPath: picked }));
+        setVideoPath(picked);
       }
     } catch {
       // The browser preview has no file dialog, so offer the path field instead
@@ -584,32 +643,49 @@ export function App() {
   /** Downloads the film, because scenes and exports are made from a local file. */
   async function ingestYoutube() {
     const url = (activeChat.youtubeUrl ?? "").trim();
-    if (!url) return;
-    try {
-      const data = await readJson<{
-        title?: string;
-        duration_ms?: number;
-        local_path: string;
-        chapters: Array<{ start_time: number; end_time: number; title: string }>;
-      }>(await engineFetch("/projects/ingest/youtube", { url, download: true }), "Không thể tải video YouTube");
-      pushUndoSnapshot();
-      updateActiveChat((c) => ({
-        ...c,
-        title: data.title ? data.title.slice(0, 38) : c.title,
-        durationMs: data.duration_ms,
-        videoPath: data.local_path,
-        scenes: data.chapters.map((ch, idx) => ({
-          index: idx + 1,
-          start_ms: Math.round(ch.start_time * 1000),
-          end_ms: Math.round(ch.end_time * 1000),
-          summary: ch.title,
-          selected: true,
-        })),
-      }));
-      setOfflineBanner(null);
-    } catch (err) {
-      setOfflineBanner(errorText(err));
-    }
+    if (!url) throw new Error("Hãy dán link YouTube trước.");
+    if (!(await currentPlan()).youtubeIngest) throw new Error("Gói Free chưa gồm tải từ YouTube. Hãy nâng cấp lên gói Plus trở lên.");
+    const data = await readJson<{
+      title?: string;
+      duration_ms?: number;
+      local_path: string;
+      chapters: Array<{ start_time: number; end_time: number; title: string }>;
+    }>(await engineFetch("/projects/ingest/youtube", { url, download: true }), "Không thể tải video YouTube");
+    pushUndoSnapshot();
+    updateActiveChat((c) => ({
+      ...c,
+      title: data.title ? data.title.slice(0, 38) : c.title,
+      durationMs: data.duration_ms,
+      videoPath: data.local_path,
+      dialogue: undefined,
+      narration: undefined,
+      scenes: data.chapters.map((ch, idx) => ({
+        index: idx + 1,
+        start_ms: Math.round(ch.start_time * 1000),
+        end_ms: Math.round(ch.end_time * 1000),
+        summary: ch.title,
+        selected: true,
+      })),
+    }));
+  }
+
+  /** Counts this computer against the plan's workstations. Registering it again changes nothing. */
+  async function registerDevice(): Promise<string | null> {
+    const res = await apiFetch("/auth/devices/register", {
+      method: "POST",
+      body: JSON.stringify({
+        hwid,
+        device_name: "Erlang Shen Desktop",
+        platform: "windows",
+        arch: "x64",
+        app_version: `v${APP_VERSION}`,
+      }),
+    });
+    if (res.ok) return null;
+    const { code } = (await res.json().catch(() => ({}))) as { code?: string };
+    if (code === "HWID_BANNED") return "Máy này đã bị khoá. Hãy liên hệ hỗ trợ.";
+    if (code === "WORKSTATION_LIMIT_REACHED") return "Gói của bạn đã dùng hết số máy. Hãy gỡ một máy trong Portal hoặc nâng cấp gói.";
+    return `Không thể đăng ký máy này (HTTP ${res.status})`;
   }
 
   async function startDesktopLogin() {
@@ -641,22 +717,13 @@ export function App() {
           localStorage.setItem(TOKEN_STORAGE_KEY, st.access_token);
           localStorage.setItem(REFRESH_STORAGE_KEY, st.refresh_token ?? "");
           setAccessToken(st.access_token);
-          const device = await apiFetch("/auth/devices/register", {
-            method: "POST",
-            body: JSON.stringify({
-              hwid,
-              device_name: "Erlang Shen Desktop",
-              platform: "windows",
-              arch: "x64",
-              app_version: "v0.1.0",
-            }),
-          });
+          const plan = await currentPlan();
+          const refusal = plan.maxWorkstations > 0 ? await registerDevice() : null;
           const label = st.user?.display_name || st.user?.email || "Authenticated";
           localStorage.setItem(USER_STORAGE_KEY, label);
           setUserLabel(label);
           // The free plan has no workstation licence, but its AI features still work
-          setAuthStatus(device.ok ? "Licensed · Active" : "Đã đăng nhập · thiết bị chưa có bản quyền");
-          await fetchEntitlements();
+          setAuthStatus(plan.maxWorkstations === 0 ? "Đã đăng nhập · gói Free" : (refusal ?? "Licensed · Active"));
           return;
         }
         if (st.status === "denied" || st.status === "expired") {
@@ -684,7 +751,76 @@ export function App() {
     return scenes;
   }
 
+  /** Waits for an engine job. Polls instead of using EventSource, which cannot send the engine token header. */
+  async function waitForJob<T extends { status: string; progress_pct: number; error?: string }>(
+    jobId: string,
+    onProgress: (job: T) => void,
+  ): Promise<T> {
+    let failures = 0;
+    while (failures < 5) {
+      try {
+        const res = await engineFetch(`/jobs/${jobId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const job = (await res.json()) as T;
+        failures = 0;
+        if (job.status === "completed" || job.status === "failed") return job;
+        onProgress(job);
+      } catch {
+        failures += 1;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error("Mất kết nối với Local Engine khi đang xử lý.");
+  }
+
+  /** Reads a subtitle file, or listens to the film on this computer when none is given. */
+  async function loadDialogue(subtitlePath?: string): Promise<DialogueLine[]> {
+    const videoPath = activeChat.videoPath;
+    if (!videoPath) throw new Error("Hãy chọn video nguồn trước.");
+    const reply = await readJson<{ segments?: DialogueLine[]; job_id?: string }>(
+      await engineFetch(`/projects/${activeProject.id}/transcribe`, {
+        video_path: videoPath,
+        srt_path: subtitlePath,
+        async_job: !subtitlePath,
+      }),
+      "Không thể đọc lời thoại",
+    );
+    let lines = reply.segments;
+    if (reply.job_id) {
+      type Job = { status: string; progress_pct: number; error?: string; result?: { segments: DialogueLine[] } };
+      const job = await waitForJob<Job>(reply.job_id, (j) => setBusyStep(`Đang nghe lời thoại... ${j.progress_pct}%`));
+      if (!job.result) throw new Error(job.error ?? "Không thể nhận dạng lời thoại");
+      lines = job.result.segments;
+    }
+    const dialogue = lines ?? [];
+    updateActiveChat((c) => (c.videoPath === videoPath ? { ...c, dialogue } : c));
+    return dialogue;
+  }
+
+  async function importSubtitles() {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const picked = await invoke<string | null>("pick_subtitle_file");
+    if (picked) await loadDialogue(picked);
+  }
+
+  /** Writes the script, first finding the scenes and the dialogue it is based on if that has not been done. */
   async function generateScript(customPrompt = "") {
+    await currentPlan(); // listening to a long film takes minutes, so find out first whether the user is signed in
+    setBusyStep("Đang tách cảnh...");
+    const allScenes = activeChat.scenes.length ? activeChat.scenes : await runSceneBreakdown();
+    const scenes = allScenes.filter((s) => s.selected);
+    if (!scenes.length) throw new Error("Hãy chọn ít nhất một cảnh.");
+    let dialogue = activeChat.dialogue;
+    let dialogueProblem: string | null = null;
+    if (!dialogue && activeChat.videoPath) {
+      setBusyStep("Đang nghe lời thoại...");
+      // A film without sound or recognizer can still get a script from the scene notes and the request
+      dialogue = await loadDialogue().catch((err) => {
+        dialogueProblem = errorText(err);
+        return undefined;
+      });
+    }
+    setBusyStep("Đang viết kịch bản...");
     const res = await apiFetch("/ai/script/generate", {
       method: "POST",
       body: JSON.stringify({
@@ -693,19 +829,33 @@ export function App() {
         tone: activeChat.tone ?? "cinematic",
         target_duration_sec: activeChat.targetDurationSec ?? 90,
         preset_id: selectedPresetId || undefined,
-        scenes: activeChat.scenes.filter((s) => s.selected),
-        custom_prompt: customPrompt,
+        scenes: scenes.map((s) => ({
+          index: s.index,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          summary: s.summary.slice(0, 1000),
+          transcript: sceneDialogue(s, dialogue),
+        })),
+        custom_prompt: customPrompt.slice(0, 4000),
       }),
     });
-    const data = await readJson<{ full_script: string; lines: unknown[]; credits_used: number; provider: string }>(
-      res,
-      "Không thể viết kịch bản",
-    );
+    const data = await readJson<{
+      full_script: string;
+      lines: Array<{ scene_index: number }>;
+      credits_used: number;
+      provider: string;
+    }>(res, "Không thể viết kịch bản");
     pushUndoSnapshot();
-    // A voiceover of the previous script must not end up in the export
-    updateActiveChat((c) => ({ ...c, scriptText: data.full_script, narration: undefined }));
+    // The film is cut to the scenes the script talks about
+    const chosen = new Set(data.lines.map((l) => l.scene_index));
+    updateActiveChat((c) => ({
+      ...c,
+      scriptText: data.full_script,
+      narration: undefined, // a voiceover of the previous script must not end up in the export
+      scenes: allScenes.map((s) => ({ ...s, selected: chosen.has(s.index) })),
+    }));
     fetchEntitlements();
-    return data;
+    return { ...data, sceneCount: scenes.length, dialogueProblem: dialogueProblem as string | null };
   }
 
   async function synthesizeVoice() {
@@ -745,12 +895,18 @@ export function App() {
       .filter((s) => s.selected)
       .map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms }));
     if (!engine.online || !activeChat.videoPath || clips.length === 0) {
+      setExportProgress(null);
       setExportStatus(
         !engine.online ? "Local Engine đang Offline." : !activeChat.videoPath ? "Chưa chọn video nguồn." : "Chưa chọn cảnh nào.",
       );
       return;
     }
     const cfg = activeChat.exportSettings ?? DEFAULT_EXPORT;
+    setExportProgress(null);
+    setExportStatus("Đang kiểm tra gói dịch vụ...");
+    const plan = await currentPlan();
+    const refusal = exportRefusal(plan, cfg.resolution) ?? (await registerDevice());
+    if (refusal) throw new Error(refusal);
     setExportProgress(0);
     setExportStatus("Đang khởi tạo FFmpeg render job...");
     const res = await engineFetch(`/projects/${activeProject.id}/export`, {
@@ -760,6 +916,7 @@ export function App() {
       audio_path: activeChat.narration?.path,
       audio_ducking: cfg.audioDucking,
       narration_volume: cfg.narrationVolume,
+      prefer_hwaccel: plan.hardwareAcceleration,
       async_job: true,
       clips,
     });
@@ -773,43 +930,28 @@ export function App() {
       setExportStatus(typeof data.detail === "string" ? data.detail : "Export thất bại: kiểm tra lại đường dẫn và cảnh đã chọn");
       return;
     }
-    await followExportJob(data.job_id);
+    type Job = { status: string; progress_pct: number; output_path?: string; encoder?: string; error?: string };
+    const job = await waitForJob<Job>(data.job_id, (j) => {
+      setExportProgress(j.progress_pct);
+      setExportStatus(`Đang render (${j.encoder})... ${j.progress_pct}%`);
+    });
+    if (job.status === "failed") throw new Error(`Lỗi FFmpeg: ${job.error ?? "không rõ"}`);
+    setExportProgress(100);
+    setExportStatus(`Hoàn tất (${job.encoder}): ${job.output_path}`);
   }
 
-  /** Polls instead of using EventSource, which cannot send the engine token header. */
-  async function followExportJob(jobId: string) {
-    let failures = 0;
-    while (failures < 5) {
-      try {
-        const res = await engineFetch(`/jobs/${jobId}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const job = (await res.json()) as {
-          status: string;
-          progress_pct: number;
-          output_path?: string;
-          encoder?: string;
-          error?: string;
-        };
-        failures = 0;
-        setExportProgress(job.progress_pct);
-        if (job.status === "completed") {
-          setExportStatus(`Hoàn tất (${job.encoder}): ${job.output_path}`);
-          return;
-        }
-        if (job.status === "failed") {
-          setExportStatus(`Lỗi FFmpeg: ${job.error ?? "unknown"}`);
-          return;
-        }
-        setExportStatus(`Đang render (${job.encoder})... ${job.progress_pct}%`);
-      } catch {
-        failures += 1;
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    setExportStatus("Mất kết nối với Local Engine khi đang render.");
+  async function pickOutputPath() {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const current = (activeChat.exportSettings ?? DEFAULT_EXPORT).outputPath.split(/[\\/]/).pop();
+    const picked = await invoke<string | null>("pick_save_path", { defaultName: current || "erlang_shen_final.mp4" });
+    if (picked) updateActiveChat((c) => ({ ...c, exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), outputPath: picked } }));
   }
 
   function moveScene(index: number, dir: -1 | 1) {
+    if (!entitlements.timelineEdit) {
+      setOfflineBanner("Sắp xếp lại cảnh cần gói Pro trở lên.");
+      return;
+    }
     const arr = [...activeChat.scenes];
     const pos = arr.findIndex((s) => s.index === index);
     const target = pos + dir;
@@ -822,8 +964,10 @@ export function App() {
 
   async function handleSend(textOverride?: string) {
     const text = (textOverride ?? prompt).trim();
-    if (!text || busyChatId) return;
+    if (!text || busyRef.current) return;
+    busyRef.current = true;
     setPrompt("");
+    setBusyStep("");
     setBusyChatId(activeChat.id);
 
     const userMsg: ChatMessage = {
@@ -839,8 +983,8 @@ export function App() {
     }));
 
     try {
-      const lower = text.toLowerCase();
-      if (lower.includes("cảnh") || lower.includes("scene")) {
+      const intent = readIntent(text);
+      if (intent === "scenes") {
         const scenes = await runSceneBreakdown();
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
@@ -852,7 +996,21 @@ export function App() {
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("scenes");
         setArtifactOpen(true);
-      } else if (lower.includes("giọng") || lower.includes("voice") || lower.includes("vbee")) {
+      } else if (intent === "dialogue") {
+        const lines = await loadDialogue();
+        const reply: ChatMessage = {
+          id: `m_a_${Date.now()}`,
+          role: "assistant",
+          content: lines.length
+            ? `Tôi đã nghe phim và ghi lại ${lines.length} câu thoại. Lời thoại hiện dưới từng cảnh và sẽ được dùng khi viết kịch bản.`
+            : "Tôi không nghe thấy lời thoại nào trong phim. Hãy ghi chú nội dung từng cảnh để kịch bản bám sát phim.",
+          timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
+          artifactCard: { title: "Lời thoại", subtitle: `${lines.length} câu`, tab: "scenes" },
+        };
+        updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
+        setArtifactTab("scenes");
+        setArtifactOpen(true);
+      } else if (intent === "voice") {
         await synthesizeVoice();
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
@@ -869,7 +1027,15 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits (${res.provider}).`,
+          content: [
+            res.full_script,
+            res.provider === "offline-mock"
+              ? "— Đây là bản nháp giả vì máy chủ chưa có AI key (GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit."
+              : `— Dùng ${res.lines.length}/${res.sceneCount} cảnh · đã trừ ${res.credits_used} AI credits (${res.provider}).`,
+            res.dialogueProblem && `— Chưa dùng được lời thoại của phim: ${res.dialogueProblem}`,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
           artifactCard: { title: "Kịch bản phim", subtitle: `${res.lines.length} cảnh · ${res.provider}`, tab: "script" },
         };
@@ -886,7 +1052,9 @@ export function App() {
       };
       updateActiveChat((c) => ({ ...c, messages: [...c.messages, errMsg] }));
     } finally {
+      busyRef.current = false;
       setBusyChatId(null);
+      setBusyStep("");
     }
   }
 
@@ -1031,7 +1199,7 @@ export function App() {
                   {busyChatId === activeChat.id && (
                     <div role="status" className="flex items-center gap-2.5 text-[13.5px] text-muted">
                       <ErlangMark className="h-5 animate-pulse" />
-                      Đang xử lý...
+                      {busyStep || "Đang xử lý..."}
                     </div>
                   )}
                   <div ref={endRef} />
@@ -1052,6 +1220,9 @@ export function App() {
             sceneThreshold={sceneThreshold}
             tab={artifactTab}
             scenes={activeChat.scenes}
+            dialogue={activeChat.dialogue}
+            busyStep={busyChatId === null ? null : busyStep || "Đang xử lý..."}
+            entitlements={entitlements}
             scriptText={activeChat.scriptText}
             tone={activeChat.tone ?? "cinematic"}
             language={activeChat.language ?? "vi"}
@@ -1074,10 +1245,13 @@ export function App() {
             canRedo={redoStack.length > 0}
             onChangeTab={setArtifactTab}
             onClose={() => setArtifactOpen(false)}
-            onChangeVideoPath={(val) => updateActiveChat((c) => ({ ...c, videoPath: val }))}
+            onChangeVideoPath={setVideoPath}
             onPickVideoFile={pickVideoFile}
             onChangeYoutubeUrl={(val) => updateActiveChat((c) => ({ ...c, youtubeUrl: val }))}
-            onIngestYoutube={() => { ingestYoutube().catch(() => {}); }}
+            onIngestYoutube={() => runStep("Đang tải video từ YouTube...", ingestYoutube)}
+            onRecognizeDialogue={() => runStep("Đang nghe lời thoại...", loadDialogue)}
+            onImportSubtitles={() => runStep("Đang đọc phụ đề...", importSubtitles)}
+            onPickOutputPath={() => { pickOutputPath().catch((err) => setOfflineBanner(errorText(err))); }}
             onChangeThreshold={setSceneThreshold}
             onToggleScene={(idx) => {
               pushUndoSnapshot();
@@ -1109,7 +1283,7 @@ export function App() {
               pushUndoSnapshot();
               updateActiveChat((c) => ({ ...c, scenes: c.scenes.filter((s) => s.index !== idx) }));
             }}
-            onDetectScenes={() => { runSceneBreakdown().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
+            onDetectScenes={() => runStep("Đang tách cảnh...", runSceneBreakdown)}
             onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val, narration: undefined }))}
             onChangeTone={(val) => updateActiveChat((c) => ({ ...c, tone: val }))}
             onChangeLanguage={(val) => updateActiveChat((c) => ({ ...c, language: val }))}
@@ -1122,20 +1296,24 @@ export function App() {
                 setVoiceSpeed(p.default_tempo);
               }
             }}
-            onGenerateScript={() => { generateScript().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
+            onGenerateScript={() => runStep("Đang viết kịch bản...", async () => {
+              const res = await generateScript();
+              if (res.provider === "offline-mock") throw new Error("Máy chủ chưa có AI key nên đây chỉ là bản nháp giả, không trừ credit.");
+              if (res.dialogueProblem) throw new Error(`Kịch bản chưa dùng được lời thoại của phim: ${res.dialogueProblem}`);
+            })}
             onChangeVoiceId={(id, provider) => {
               setVoiceId(id);
               setVoiceProvider(provider);
             }}
             onChangeVoiceSpeed={setVoiceSpeed}
-            onSynthesizeVoice={() => { synthesizeVoice().catch(() => {}); }}
+            onSynthesizeVoice={() => runStep("Đang tạo giọng đọc...", synthesizeVoice)}
             onChangeExportSettings={(patch) =>
               updateActiveChat((c) => ({
                 ...c,
                 exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), ...patch },
               }))
             }
-            onExportVideo={() => { exportVideo().catch((err) => { setExportProgress(null); setExportStatus(errorText(err)); }); }}
+            onExportVideo={() => { runStep("Đang xuất phim...", () => exportVideo().catch((err) => { setExportProgress(null); setExportStatus(errorText(err)); })); }}
             onUndo={handleUndo}
             onRedo={handleRedo}
           />

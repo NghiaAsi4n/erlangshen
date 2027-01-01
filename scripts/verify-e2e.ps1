@@ -82,6 +82,9 @@ try {
   Write-Output "   OK: signed in & setup completed, unconfigured Google sign-in refused"
 
   Write-Output "4) Upgrade Plan + Desktop Auth Flow + HWID Registration"
+  $vbeeBody = @{ text = "hi"; provider = "vbee" } | ConvertTo-Json
+  Assert-Status 200 "$gw/api/v1/auth/subscription" -Method Post -Headers $hdr -Body (@{ plan = "free" } | ConvertTo-Json)
+  Assert-Status 403 "$gw/api/v1/ai/voice/synthesize" -Method Post -Headers $hdr -Body $vbeeBody # not in the free plan
   $null = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/subscription" -Headers $hdr -ContentType "application/json" -Body (@{ plan = "pro"; billing_cycle = "annual" } | ConvertTo-Json)
   $flow = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/desktop/flow" -ContentType "application/json" -Body (@{ device_name = "Legion E2E"; platform = "windows"; hwid = "es-hwid-e2e-99999" } | ConvertTo-Json)
   $null = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/desktop/authorize" -Headers $hdr -ContentType "application/json" -Body (@{ flow_id = $flow.flow_id; approve = $true } | ConvertTo-Json)
@@ -93,12 +96,15 @@ try {
   if ($devs.active_count -ne 1) { throw "Expected 1 active device, got $($devs.active_count)" }
   Write-Output "   OK: desktop pairing + HWID device registered (active_count=1)"
 
-  Write-Output "5) Cross-Service AI Script + Voice + Quota Deduction"
-  $scriptRes = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/ai/script/generate" -Headers $hdr -ContentType "application/json" -Body (@{ project_title = "Erlang Shen E2E"; language = "vi"; tone = "cinematic" } | ConvertTo-Json)
-  Assert-Status 503 "$gw/api/v1/ai/voice/synthesize" -Method Post -Headers $hdr -Body (@{ text = "hi"; provider = "vbee" } | ConvertTo-Json)
+  Write-Output "5) Cross-Service AI Script + Voice + Quota"
+  $scriptRes = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/ai/script/generate" -Headers $hdr -ContentType "application/json" -Body (@{ project_title = "Erlang Shen E2E"; language = "vi"; tone = "cinematic"; scenes = @(@{ index = 1; start_ms = 0; end_ms = 4000; transcript = "Hello" }) } | ConvertTo-Json -Depth 4)
+  if ($scriptRes.mode -ne "offline-mock" -or $scriptRes.credits_used -ne 0) { throw "A script without an AI provider must be labelled as a mock and free" }
+  Assert-Status 503 "$gw/api/v1/ai/voice/synthesize" -Method Post -Headers $hdr -Body $vbeeBody
+  $internalHdr = @{ "x-internal-service-secret" = $env:INTERNAL_SERVICE_SECRET }
+  $null = Invoke-RestMethod -Method Post -Uri "$env:LICENSE_SERVICE_URL/internal/quota/consume" -Headers $internalHdr -ContentType "application/json" -Body (@{ user_id = $reg.user.id; credits = 7; action = "e2e" } | ConvertTo-Json)
   $subAfter = Invoke-RestMethod -Uri "$gw/api/v1/auth/subscription" -Headers $hdr
-  if ($subAfter.subscription.used_quota_credits -ne $scriptRes.credits_used) { throw "Expected only the script to be charged, got $($subAfter.subscription.used_quota_credits)" }
-  Write-Output "   OK: script ($($scriptRes.lines.Count) lines), unconfigured voice refused without charge, quota deducted = $($subAfter.subscription.used_quota_credits)"
+  if ($subAfter.subscription.used_quota_credits -ne 7) { throw "Expected 7 credits used, got $($subAfter.subscription.used_quota_credits)" }
+  Write-Output "   OK: mock script free, voice refused by plan (403) and by missing provider (503) without charge, quota counted"
 
   Write-Output "6) VietQR Checkout + Roadmap + Contact + Presets"
   $ord = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/checkout/orders" -Headers $hdr -ContentType "application/json" -Body (@{ plan = "ultra"; billing_cycle = "monthly" } | ConvertTo-Json)
@@ -125,7 +131,18 @@ try {
   if (-not $savedProj.manifest.checksum) { throw "Missing .esproj checksum" }
   Write-Output "   OK: admin overview (users=$($ov.total_users), devices=$($ov.total_devices), open_contacts=$($ov.contacts_open)), local-engine=$($eng.status) (ffmpeg=$($eng.ffmpeg_available), yt_dlp=$($eng.yt_dlp_available), enc=$($eng.recommended_encoder))"
 
-  Write-Output "8) Security: spoofed identity, internal routes, engine token"
+  Write-Output "8) Admin switches"
+  function Set-System($Patch) { $null = Invoke-RestMethod -Method Put -Uri "$gw/api/v1/admin/system-config" -Headers $adminHdr -ContentType "application/json" -Body ($Patch | ConvertTo-Json) }
+  Set-System @{ maintenance_mode = $true; desktop_login_enabled = $false }
+  Assert-Status 503 "$gw/api/v1/auth/entitlements" -Headers $hdr
+  Assert-Status 200 "$gw/api/v1/auth/entitlements" -Headers $adminHdr
+  Set-System @{ maintenance_mode = $false }
+  Assert-Status 200 "$gw/api/v1/auth/entitlements" -Headers $hdr
+  Assert-Status 403 "$gw/api/v1/auth/desktop/flow" -Method Post -Body "{}"
+  Set-System @{ desktop_login_enabled = $true }
+  Write-Output "   OK: maintenance and desktop sign-in switches take effect at once"
+
+  Write-Output "9) Security: spoofed identity, internal routes, engine token"
   $spoof = @{ "x-user-id" = "attacker"; "x-user-role" = "admin" }
   $planBody = @{ plan = "ultra" } | ConvertTo-Json
   $quotaBody = @{ user_id = "usr_demo_001"; credits = 1; action = "x" } | ConvertTo-Json

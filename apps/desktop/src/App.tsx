@@ -1172,12 +1172,12 @@ export function App() {
           )}
 
           {isEmptyChat ? (
-            <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
+            <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
               <SeasonScene scene={scene} />
               <div className="relative w-full max-w-[680px]">
                 {/* The greeting stays centred; the hound has the free space to its right */}
                 <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)]">
-                  <h1 className="col-start-2 pb-6 text-center font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
+                  <h1 className="col-start-2 max-w-[430px] pb-6 text-center font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
                     {greeting}
                   </h1>
                   <Hound />

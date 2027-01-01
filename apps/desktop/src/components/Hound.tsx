@@ -7,7 +7,8 @@ const SPEED_PX_PER_SEC = 40;
 
 /**
  * The app's mascot: Hao Tian Quan, the hound of Erlang Shen. It rests, then trots to another spot
- * along the bottom of its grid cell. The sprite has two rows of frames: resting, then running.
+ * along the bottom of its grid cell, and on past the right end of the composer where the window has room,
+ * because a long greeting leaves almost none beside it. The sprite has two rows of frames: resting, then running.
  */
 export function Hound() {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -27,13 +28,13 @@ export function Hound() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let at = 1;
-    let timer = window.setTimeout(run, 2000);
+    let timer = window.setTimeout(run, 1000);
 
     function run() {
       const room = (trackRef.current?.clientWidth ?? 0) - width;
       if (room < 16) return rest();
       const goLeft = at > 0.5;
-      const to = goLeft ? Math.random() * 0.35 : 1 - Math.random() * 0.35;
+      const to = goLeft ? Math.random() * 0.15 : 1 - Math.random() * 0.15;
       const seconds = (Math.abs(to - at) * room) / SPEED_PX_PER_SEC;
       at = to;
       setPose({ at, seconds, facingLeft: goLeft, running: true });
@@ -42,14 +43,19 @@ export function Hound() {
 
     function rest() {
       setPose((p) => ({ ...p, running: false }));
-      timer = window.setTimeout(run, 2500 + Math.random() * 4000);
+      timer = window.setTimeout(run, 1200 + Math.random() * 2300);
     }
 
     return () => window.clearTimeout(timer);
   }, [width]);
 
   return (
-    <div ref={trackRef} aria-hidden className="pointer-events-none relative col-start-3 ml-3 self-end" style={{ height }}>
+    <div
+      ref={trackRef}
+      aria-hidden
+      className="pointer-events-none relative col-start-3 ml-3 self-end"
+      style={{ height, marginRight: "calc(-1 * clamp(0px, 50cqw - 340px, 150px))" }}
+    >
       <div
         className={`hound absolute bottom-0 ${pose.running ? "hound-running" : ""}`}
         style={{

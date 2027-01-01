@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Film, WifiOff } from "lucide-react";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
+import { Hound } from "./components/Hound";
 import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
@@ -864,6 +865,7 @@ export function App() {
   const composer = (
     <Composer
       prompt={prompt}
+      menuSide={isEmptyChat ? "bottom" : "top"}
       placeholder={isEmptyChat ? "Mô tả thước phim hoặc đặt câu hỏi" : "Nhắn tiếp cho Erlang Shen"}
       sending={busyChatId !== null}
       projects={projects}
@@ -892,7 +894,6 @@ export function App() {
         onSetStudioOpen={setArtifactOpen}
         onBack={() => navigateHistory(-1)}
         onForward={() => navigateHistory(1)}
-        onWhatsNew={() => openExternal(`${WEB_BASE}/updates`)}
         onNewChat={handleNewChat}
         onNewProject={handleNewProject}
         onImport={() => importRef.current?.click()}
@@ -947,10 +948,10 @@ export function App() {
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
               <div className="w-full max-w-[680px]">
                 <div className="relative mb-6 px-16 text-center">
-                  <h1 className="font-serif text-[31px] leading-tight tracking-tight text-balance">
-                    {greetingName ? `${greetingName}, hôm nay dựng phim gì?` : "Hôm nay ngài muốn dựng thước phim nào?"}
+                  <h1 className="font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
+                    {greetingName ? `${greetingName}, hôm nay dựng phim gì?` : "Hôm nay dựng thước phim nào?"}
                   </h1>
-                  <ErlangMark className="absolute right-5 -bottom-6 h-12" />
+                  <Hound className="absolute right-5 -bottom-6 h-8" />
                 </div>
                 {composer}
               </div>

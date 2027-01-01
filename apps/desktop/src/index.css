@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/source-serif-4/opsz.css";
 
 @theme {
   --color-canvas: #fefefe;
@@ -12,8 +13,8 @@
   --color-link: #2a5db0;
   --color-danger: #b3261e;
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
-  /* Not Georgia: it lacks some Vietnamese letters and draws their accents detached */
-  --font-serif: Cambria, "Palatino Linotype", "Times New Roman", serif;
+  /* Closest open font to the one Claude uses, which is not licensed for other apps */
+  --font-serif: "Source Serif 4 Variable", Cambria, "Times New Roman", serif;
 }
 
 :root {

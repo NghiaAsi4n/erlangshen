@@ -26,9 +26,35 @@ export const TONE_LABELS: Record<Tone, string> = {
 const DURATIONS = [60, 90, 180, 300];
 const PILL = "flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] text-ink hover:bg-hover";
 
+interface SegmentsProps<T> {
+  options: Array<{ value: T; label: string }>;
+  value: T;
+  onChange: (value: T) => void;
+}
+
+function Segments<T extends string | number>({ options, value, onChange }: SegmentsProps<T>) {
+  return (
+    <div className="flex gap-1 px-1.5 pb-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
+          onClick={() => onChange(o.value)}
+          className={`flex-1 rounded-lg px-1 py-1.5 text-[12.5px] whitespace-nowrap ${o.value === value ? "bg-active" : "hover:bg-hover"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 interface ComposerProps {
   prompt: string;
   placeholder: string;
+  /** Where menus open: below on the start screen, above once the composer sits at the window bottom. */
+  menuSide: "top" | "bottom";
   sending: boolean;
   projects: StudioProject[];
   activeProject: StudioProject;
@@ -46,6 +72,7 @@ interface ComposerProps {
 export function Composer({
   prompt,
   placeholder,
+  menuSide,
   sending,
   projects,
   activeProject,
@@ -91,7 +118,8 @@ export function Composer({
             label="Đính kèm và lệnh nhanh"
             trigger={<Plus className="h-[18px] w-[18px]" />}
             triggerClassName="flex h-8 w-8 items-center justify-center rounded-lg text-ink hover:bg-hover"
-            placement="bottom-full left-0 mb-1.5 w-[270px]"
+            side={menuSide}
+            popoverClassName="w-[270px]"
           >
             {(close) => (
               <>
@@ -150,7 +178,7 @@ export function Composer({
             </>
           }
           triggerClassName={`${PILL} max-w-full`}
-          placement="bottom-full left-0 mb-1.5"
+          side={menuSide}
         >
           {(close) =>
             projects.map((p) => (
@@ -171,7 +199,7 @@ export function Composer({
             </>
           }
           triggerClassName={PILL}
-          placement="bottom-full left-0 mb-1.5"
+          side={menuSide}
         >
           {() => (
             <>
@@ -208,33 +236,30 @@ export function Composer({
             </>
           }
           triggerClassName={PILL}
-          placement="bottom-full right-0 mb-1.5"
+          side={menuSide}
+          align="right"
+          popoverClassName="w-[340px]"
         >
           {() => (
             <>
               <MenuHeading>Phong cách</MenuHeading>
-              {(Object.keys(TONE_LABELS) as Tone[]).map((t) => (
-                <MenuItem key={t} label={TONE_LABELS[t]} checked={t === tone} onClick={() => onChangeChat({ tone: t })} />
-              ))}
-              <MenuDivider />
+              <Segments
+                options={(Object.keys(TONE_LABELS) as Tone[]).map((value) => ({ value, label: TONE_LABELS[value] }))}
+                value={tone}
+                onChange={(value) => onChangeChat({ tone: value })}
+              />
               <MenuHeading>Ngôn ngữ kịch bản</MenuHeading>
-              <MenuItem label="Tiếng Việt" checked={language === "vi"} onClick={() => onChangeChat({ language: "vi" })} />
-              <MenuItem label="Tiếng Anh" checked={language === "en"} onClick={() => onChangeChat({ language: "en" })} />
-              <MenuDivider />
+              <Segments
+                options={[{ value: "vi" as const, label: "Tiếng Việt" }, { value: "en" as const, label: "Tiếng Anh" }]}
+                value={language}
+                onChange={(value) => onChangeChat({ language: value })}
+              />
               <MenuHeading>Thời lượng</MenuHeading>
-              <div className="flex gap-1 px-1.5 pb-1">
-                {DURATIONS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={d === duration}
-                    onClick={() => onChangeChat({ targetDurationSec: d })}
-                    className={`flex-1 rounded-lg py-1 text-[12.5px] ${d === duration ? "bg-active" : "hover:bg-hover"}`}
-                  >
-                    {d}s
-                  </button>
-                ))}
-              </div>
+              <Segments
+                options={DURATIONS.map((value) => ({ value, label: `${value}s` }))}
+                value={duration}
+                onChange={(value) => onChangeChat({ targetDurationSec: value })}
+              />
             </>
           )}
         </Menu>

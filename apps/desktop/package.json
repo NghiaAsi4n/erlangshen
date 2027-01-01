@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@erlangshen/contracts": "*",
+    "@fontsource-variable/source-serif-4": "^6.0.3",
     "@tauri-apps/api": "^2.4.0",
     "lucide-react": "^0.483.0",
     "react": "^19.0.0",

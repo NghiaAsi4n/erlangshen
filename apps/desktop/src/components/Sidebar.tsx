@@ -190,7 +190,8 @@ export function Sidebar({
             </>
           }
           triggerClassName={ROW}
-          placement="top-full left-0 mt-1 w-full"
+          side="bottom"
+          popoverClassName="w-full"
         >
           {() => (
             <>
@@ -285,7 +286,8 @@ export function Sidebar({
             </>
           }
           triggerClassName={`${ROW} gap-2.5 px-2`}
-          placement="bottom-full left-0 mb-1.5 w-[230px]"
+          side="top"
+          popoverClassName="w-[230px]"
         >
           {(close) => (
             <>

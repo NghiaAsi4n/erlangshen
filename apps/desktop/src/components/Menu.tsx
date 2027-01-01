@@ -1,20 +1,35 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, type LucideIcon } from "lucide-react";
 
 interface MenuProps {
   label: string;
   trigger: ReactNode;
   triggerClassName: string;
-  /** Position of the popover relative to the trigger, e.g. "bottom-full left-0 mb-1". */
-  placement: string;
+  side: "top" | "bottom";
+  align?: "left" | "right";
+  /** Extra classes for the popover, such as its width. */
+  popoverClassName?: string;
   className?: string;
   children: (close: () => void) => ReactNode;
 }
 
-export function Menu({ label, trigger, triggerClassName, placement, className = "", children }: MenuProps) {
+export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [maxHeight, setMaxHeight] = useState<number>();
+
+  // Scroll inside the popover rather than run past the window edge
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const rect = triggerRef.current!.getBoundingClientRect();
+      setMaxHeight((side === "bottom" ? window.innerHeight - rect.bottom : rect.top) - 16);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open, side]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,7 +64,10 @@ export function Menu({ label, trigger, triggerClassName, placement, className = 
       </button>
       {open && (
         <div
-          className={`absolute z-50 max-h-[60vh] min-w-[220px] overflow-y-auto rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)] ${placement}`}
+          style={{ maxHeight }}
+          className={`absolute z-50 min-w-[220px] overflow-y-auto rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)] ${
+            side === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5"
+          } ${align === "left" ? "left-0" : "right-0"} ${popoverClassName}`}
         >
           {children(() => setOpen(false))}
         </div>

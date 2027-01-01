@@ -76,7 +76,6 @@ interface TitleBarProps {
   onSetStudioOpen: (open: boolean) => void;
   onBack: () => void;
   onForward: () => void;
-  onWhatsNew: () => void;
   onNewChat: () => void;
   onNewProject: () => void;
   onImport: () => void;
@@ -93,7 +92,6 @@ export function TitleBar({
   onSetStudioOpen,
   onBack,
   onForward,
-  onWhatsNew,
   onNewChat,
   onNewProject,
   onImport,
@@ -110,7 +108,7 @@ export function TitleBar({
         data-tauri-drag-region
         className={`flex h-full shrink-0 items-center gap-0.5 px-2 ${sidebarOpen ? "w-[248px] border-r border-line bg-rail" : ""}`}
       >
-        <Menu label="Menu" trigger={<MenuIcon className="h-4 w-4" />} triggerClassName={ICON_BUTTON} placement="top-full left-0 mt-1">
+        <Menu label="Menu" trigger={<MenuIcon className="h-4 w-4" />} triggerClassName={ICON_BUTTON} side="bottom">
           {(close) => (
             <>
               <MenuItem icon={Plus} label="Phiên mới" onClick={() => { close(); onNewChat(); }} />
@@ -144,9 +142,6 @@ export function TitleBar({
         {title}
       </span>
 
-      <button type="button" onClick={onWhatsNew} className="shrink-0 rounded-lg px-2 py-1 text-[13.5px] text-link hover:underline">
-        Có gì mới
-      </button>
       <button
         type="button"
         title="Ẩn/hiện Studio"

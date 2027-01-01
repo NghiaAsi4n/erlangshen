@@ -33,7 +33,7 @@ const STAGES = [
     code: "03",
     name: "ASR & SCRIPTING",
     engine: "SRT/Faster-Whisper + Gemini / OpenAI",
-    summary: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper (tùy chọn). Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
+    summary: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper. Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
     output: "ScriptLine[{ scene_index, narration }] + credits_used",
     metrics: [
       { k: "LLM Providers", v: "Gemini · OpenAI" },

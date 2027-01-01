@@ -75,8 +75,8 @@ export default function SupportPage() {
         {
           q: t("Sau khi chuyển khoản VietQR bao lâu gói được kích hoạt?", "How fast does VietQR payment activate my plan?"),
           a: t(
-            "Trong môi trường dev/sandbox bạn có thể bấm xác nhận ngay trên modal. Với môi trường production, Admin/Webhook đối chiếu mã nội dung chuyển khoản ES... để kích hoạt tự động.",
-            "In dev/sandbox mode you can confirm directly in the checkout modal. In production, webhook or admin reconciliation verifies the ES... memo code to activate automatically.",
+            "Trong môi trường dev/sandbox bạn có thể bấm xác nhận ngay trên modal. Với môi trường production, admin đối chiếu mã nội dung chuyển khoản ES... rồi duyệt đơn để kích hoạt gói.",
+            "In dev/sandbox mode you can confirm directly in the checkout modal. In production, an admin checks the ES... memo code and approves the order to activate the plan.",
           ),
         },
         {

@@ -182,7 +182,7 @@ export default function PricingPage() {
           </button>
         </div>
         <span className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-white/50">
-          {t("Thanh toán VietQR · Kích hoạt tự động", "VietQR Transfer · Instant Activation")}
+          {t("Thanh toán VietQR · Admin duyệt đơn", "VietQR Transfer · Activated After Review")}
         </span>
       </div>
 

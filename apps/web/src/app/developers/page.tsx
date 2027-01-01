@@ -106,13 +106,13 @@ export default function DevelopersPage() {
           <pre className="mt-4 overflow-x-auto border border-white/15 bg-black p-4 font-mono-tech text-[11px] leading-relaxed text-white/80">{`# Check local engine & detected GPU encoders
 curl http://127.0.0.1:18920/health
 
-# Generate narration script via API Gateway
+# Generate narration script via API Gateway (access token from /auth/login)
 curl -X POST http://localhost:8080/api/v1/ai/script/generate \\
-  -H "Content-Type: application/json" \\
-  -d '{"project_title":"Demo Cut","language":"vi","tone":"cinematic"}'
+  -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \\
+  -d '{"project_title":"Demo Cut","language":"vi","scenes":[{"index":1,"start_ms":0,"end_ms":8000,"summary":"Opening"}]}'
 
 # Stream FFmpeg export progress
-curl -N http://127.0.0.1:18920/jobs/<job_id>/stream`}</pre>
+curl -N -H "x-engine-token: <token>" http://127.0.0.1:18920/jobs/<job_id>/stream`}</pre>
         </div>
       </section>
     </div>

@@ -10,6 +10,7 @@ import type {
   UserProfile,
 } from "@erlangshen/contracts";
 import { Ban, CheckCircle, Mail, MessageSquare, Monitor, QrCode, ShieldAlert, Users } from "lucide-react";
+import { AdminSystemSettings } from "@/components/AdminSystemSettings";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getStoredUser } from "@/lib/api";
 
@@ -118,6 +119,8 @@ export default function AdminPage() {
           );
         })}
       </div>
+
+      <AdminSystemSettings />
 
       {/* Orders */}
       <section className="mt-10 border border-white/20 bg-[#050505] p-6">

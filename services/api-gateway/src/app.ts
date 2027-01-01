@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import type { PublicSystemInfo } from "@erlangshen/contracts";
 import { RateLimiter, requireSecret } from "@erlangshen/contracts/server";
 
 export interface GatewayUpstreams {
@@ -64,6 +65,22 @@ function clientIp(c: Context): string {
 
 const CREDENTIAL_ROUTES = /^\/auth\/(login|google|username|desktop\/flow)(\/|$)/;
 const ANONYMOUS_WRITE_ROUTES = /^\/(feedback|public)(\/|$)/;
+
+/** Still answered during maintenance: signing in, so an admin can end it, and the public status. */
+const MAINTENANCE_ROUTES = /^\/(public|locale|admin|auth\/(login|google|config|refresh|logout|me))(\/|$)/;
+const POLICY_TTL_MS = 10_000;
+
+type Policy = Pick<
+  PublicSystemInfo,
+  "maintenance_mode" | "registrations_enabled" | "desktop_login_enabled" | "feedback_enabled"
+>;
+/** Until catalog-service has answered once: existing users can work, but nobody new gets an account. */
+const UNKNOWN_POLICY: Policy = {
+  maintenance_mode: false,
+  registrations_enabled: false,
+  desktop_login_enabled: true,
+  feedback_enabled: true,
+};
 
 interface TokenClaims {
   sub: string;
@@ -140,6 +157,27 @@ export function createGatewayApp(upstreams: GatewayUpstreams = DEFAULT_UPSTREAMS
     return ((await res.json()) as { active?: boolean }).active === true ? claims : null;
   }
 
+  let policy = UNKNOWN_POLICY;
+  let policyExpires = 0;
+  let policyRequest: Promise<void> | null = null;
+
+  /** The admin's switches, a few seconds old at most. Keeps the last known ones while catalog-service is down. */
+  async function currentPolicy(): Promise<Policy> {
+    if (Date.now() >= policyExpires) {
+      policyRequest ??= (async () => {
+        try {
+          const res = await fetcher(`${upstreams.catalog}/public/system`, { signal: AbortSignal.timeout(2500) });
+          if (res.ok) policy = (await res.json()) as PublicSystemInfo;
+        } catch {
+          // keep the last known policy
+        }
+        policyExpires = Date.now() + POLICY_TTL_MS;
+      })().finally(() => (policyRequest = null));
+      await policyRequest;
+    }
+    return policy;
+  }
+
   const sessionCheckDown = (c: Context) =>
     c.json({ error: "Could not verify your session, try again shortly", code: "SERVICE_UNAVAILABLE" }, 503);
 
@@ -175,6 +213,24 @@ export function createGatewayApp(upstreams: GatewayUpstreams = DEFAULT_UPSTREAMS
       onError: (c) => c.json({ error: "Request body too large", code: "PAYLOAD_TOO_LARGE" }, 413),
     }),
   );
+
+  app.use("/api/v1/*", async (c, next) => {
+    const subPath = c.req.path.replace(/^\/api\/v1/, "");
+    const rules = await currentPolicy();
+    if (rules.maintenance_mode && !MAINTENANCE_ROUTES.test(subPath)) {
+      const claims = await activeClaims(c.req.header("authorization") ?? "").catch(() => null);
+      if (claims?.role !== "admin") {
+        return c.json({ error: "Erlang Shen is under maintenance, please come back later", code: "MAINTENANCE" }, 503);
+      }
+    }
+    if (c.req.method === "POST" && !rules.desktop_login_enabled && subPath === "/auth/desktop/flow") {
+      return c.json({ error: "Desktop sign-in is turned off at the moment", code: "DESKTOP_LOGIN_DISABLED" }, 403);
+    }
+    if (c.req.method === "POST" && !rules.feedback_enabled && subPath === "/feedback") {
+      return c.json({ error: "Feedback is closed at the moment", code: "FEEDBACK_DISABLED" }, 403);
+    }
+    await next();
+  });
 
   app.get("/health", async (c) => {
     const checks = await Promise.all(
@@ -244,6 +300,10 @@ export function createGatewayApp(upstreams: GatewayUpstreams = DEFAULT_UPSTREAMS
     forwardHeaders.set("x-request-id", crypto.randomUUID());
     forwardHeaders.set("x-forwarded-for", clientIp(c));
 
+    if (subPath === "/auth/google" && (await currentPolicy()).registrations_enabled) {
+      forwardHeaders.set("x-internal-registrations", "enabled");
+    }
+
     const authHeader = c.req.header("authorization") ?? "";
     // auth-service checks sessions itself; the others only see tokens that are still active
     if (authHeader && upstream !== upstreams.auth) {
@@ -273,6 +333,7 @@ export function createGatewayApp(upstreams: GatewayUpstreams = DEFAULT_UPSTREAMS
         headers: forwardHeaders,
         body,
       });
+      if (subPath === "/admin/system-config" && res.ok) policyExpires = 0; // takes effect at once
       const resHeaders = new Headers(res.headers);
       resHeaders.delete("content-encoding");
       return new Response(res.body, { status: res.status, headers: resHeaders });

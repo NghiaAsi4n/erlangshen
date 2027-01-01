@@ -42,9 +42,9 @@ const systemConfigPatchSchema = z
     support_email: z.string().email(),
     registrations_enabled: z.boolean(),
     desktop_login_enabled: z.boolean(),
+    feedback_enabled: z.boolean(),
     maintenance_mode: z.boolean(),
-    min_desktop_version: z.string().max(40),
-    default_ai_model: z.string().max(80),
+    min_desktop_version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
     announcement: z
       .object({
         enabled: z.boolean(),
@@ -52,14 +52,6 @@ const systemConfigPatchSchema = z
         text_en: z.string().max(300),
         text_vi: z.string().max(300),
         link_url: safeLink,
-      })
-      .strict(),
-    feature_flags: z
-      .object({
-        cli_access: z.boolean(),
-        local_asr_models: z.boolean(),
-        paddle_checkout: z.boolean(),
-        public_feedback: z.boolean(),
       })
       .strict(),
   })

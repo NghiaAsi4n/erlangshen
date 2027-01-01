@@ -305,6 +305,8 @@ export const api = {
   adminOrders: () => request<{ items: CheckoutOrderRecord[] }>("/admin/orders", { requiresAuth: true }),
   adminApproveOrder: (id: string) =>
     request(`/admin/orders/${encodeURIComponent(id)}/approve`, { method: "POST", requiresAuth: true }),
+  adminUpdateSystem: (patch: Partial<PublicSystemInfo>) =>
+    request<{ system: PublicSystemInfo }>("/admin/system-config", { method: "PUT", body: patch, requiresAuth: true }),
   adminContacts: () => request<{ items: ContactMessage[] }>("/admin/contacts", { requiresAuth: true }),
   adminUpdateContact: (id: string, status: ContactMessage["status"]) =>
     request(`/admin/contacts/${encodeURIComponent(id)}`, { method: "PATCH", body: { status }, requiresAuth: true }),

@@ -108,12 +108,17 @@ const INITIAL_CONFIG: SystemConfig = {
   support_email: "support@erlangshen.app",
   registrations_enabled: true,
   desktop_login_enabled: true,
+  feedback_enabled: true,
   maintenance_mode: false,
   min_desktop_version: "0.1.0",
-  default_ai_model: "",
   announcement: { enabled: false, variant: "info", text_en: "", text_vi: "", link_url: "/download" },
-  feature_flags: { cli_access: true, local_asr_models: true, paddle_checkout: true, public_feedback: true },
 };
+
+/** A stored config may come from an earlier version, with settings missing or since removed. */
+function currentFields(doc: Partial<SystemConfig>): SystemConfig {
+  const keys = Object.keys(INITIAL_CONFIG) as Array<keyof SystemConfig>;
+  return Object.fromEntries(keys.map((k) => [k, doc[k] ?? INITIAL_CONFIG[k]])) as unknown as SystemConfig;
+}
 
 class Documents<T extends { id: string }> {
   constructor(
@@ -168,7 +173,8 @@ export class CatalogStore {
   }
 
   async getSystemConfig(): Promise<SystemConfig> {
-    return (await this.db.query<{ doc: SystemConfig }>("SELECT doc FROM system_config"))[0].doc;
+    const [{ doc }] = await this.db.query<{ doc: SystemConfig }>("SELECT doc FROM system_config");
+    return currentFields(doc);
   }
 
   async patchSystemConfig(patch: Partial<SystemConfig>): Promise<SystemConfig> {
@@ -176,7 +182,7 @@ export class CatalogStore {
       "UPDATE system_config SET doc = doc || $1::jsonb RETURNING doc",
       [JSON.stringify(patch)],
     );
-    return rows[0].doc;
+    return currentFields(rows[0].doc);
   }
 
   async clearLatestRelease(): Promise<void> {

@@ -12,7 +12,12 @@ const SPOOF = {
   "x-forwarded-for": "1.2.3.4",
 };
 
-function setup(sessionCheck: () => Response = () => Response.json({ active: true })) {
+const OPEN = { maintenance_mode: false, registrations_enabled: true, desktop_login_enabled: true, feedback_enabled: true };
+
+function setup(
+  sessionCheck: () => Response = () => Response.json({ active: true }),
+  system: () => Response = () => Response.json(OPEN),
+) {
   const seen: Headers[] = [];
   const checks: unknown[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
@@ -21,6 +26,8 @@ function setup(sessionCheck: () => Response = () => Response.json({ active: true
       checks.push(JSON.parse(String(init?.body)));
       return sessionCheck();
     }
+    // The gateway's own policy lookup, as opposed to a proxied request
+    if (url === "http://catalog/public/system" && !init?.headers) return system();
     seen.push(new Headers(init?.headers));
     return Response.json({ ok: true });
   }) as unknown as typeof fetch;
@@ -84,6 +91,36 @@ describe("api-gateway security", () => {
     const down = setup(() => new Response(null, { status: 500 }));
     expect((await down.app.request("/api/v1/auth/devices", { headers })).status).toBe(503);
     expect(down.seen).toHaveLength(0);
+  });
+
+  it("lets only admins work during maintenance", async () => {
+    const { app } = setup(undefined, () => Response.json({ ...OPEN, maintenance_mode: true }));
+    const admin = jwt.sign({ sub: "usr_admin", role: "admin", sid: "ses_2" }, requireSecret("JWT_SECRET"));
+    const status = async (path: string, bearer?: string) =>
+      (await app.request(`/api/v1${path}`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} })).status;
+    expect(await status("/auth/entitlements", token)).toBe(503);
+    expect(await status("/ai/presets")).toBe(503);
+    expect(await status("/auth/entitlements", admin)).toBe(200);
+    expect(await status("/public/system")).toBe(200);
+    expect(await status("/auth/me", token)).toBe(200);
+  });
+
+  it("enforces the admin's switches, and allows no sign-ups when they are unknown", async () => {
+    const post = (app: ReturnType<typeof setup>["app"], path: string) =>
+      app.request(`/api/v1${path}`, { method: "POST", headers: { "x-internal-registrations": "enabled" }, body: "{}" });
+    const open = setup();
+    await post(open.app, "/auth/google");
+    expect(open.seen[0].get("x-internal-registrations")).toBe("enabled");
+
+    const off = { ...OPEN, registrations_enabled: false, desktop_login_enabled: false, feedback_enabled: false };
+    const closed = setup(undefined, () => Response.json(off));
+    expect((await post(closed.app, "/auth/desktop/flow")).status).toBe(403);
+    expect((await post(closed.app, "/feedback")).status).toBe(403);
+    const unknown = setup(undefined, () => new Response(null, { status: 500 }));
+    for (const { app, seen } of [closed, unknown]) {
+      await post(app, "/auth/google");
+      expect(seen[0].get("x-internal-registrations")).toBeNull();
+    }
   });
 
   it("limits anonymous writes", async () => {

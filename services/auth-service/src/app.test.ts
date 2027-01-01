@@ -13,7 +13,7 @@ describe("auth-service", () => {
 
     const verifyRes = await app.request("/auth/google", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-internal-registrations": "enabled" }, // set by api-gateway
       body: JSON.stringify({ credential: "token" }),
     });
     expect(verifyRes.status).toBe(200);

@@ -125,6 +125,12 @@ describe("catalog-service", () => {
     expect(await send("PUT", "/admin/system-config", { maintenance_mode: true })).toBe(200);
     expect(await send("PUT", "/admin/system-config", { latest_release: {} })).toBe(400);
 
+    // A config stored by an earlier version: a new setting gets its default, a removed one disappears
+    await db!.query(`UPDATE system_config SET doc = (doc - 'feedback_enabled') || '{"default_ai_model": "x"}'`);
+    const system = (await (await app.request("/public/system")).json()) as Record<string, unknown>;
+    expect(system.feedback_enabled).toBe(true);
+    expect(system).not.toHaveProperty("default_ai_model");
+
     // A second app on the same database sees what the first one wrote
     const other = createCatalogApp(await CatalogStore.open(db));
     expect(await (await other.request("/public/system")).json()).toMatchObject({

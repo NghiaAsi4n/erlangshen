@@ -21,7 +21,7 @@ async function setup(google?: GoogleIdentity) {
   const call = async (route: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await app.request(route, {
       method: body === undefined ? "GET" : "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: { "Content-Type": "application/json", "x-internal-registrations": "enabled", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, data: (await res.json()) as Record<string, any> };
@@ -54,11 +54,21 @@ describe("auth-service security", () => {
     expect((await own.call("/auth/google", { credential: "t" })).data.user.id).toBe("usr_demo_001");
     // Already linked: another Google account with that address must not get in
     const other = createAuthApp(own.store, "client-id", async () => ({ ...GOOGLE, sub: "g-2", email: DEMO.email }));
-    const post = { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"credential":"t"}' };
+    const headers = { "Content-Type": "application/json", "x-internal-registrations": "enabled" };
+    const post = { method: "POST", headers, body: '{"credential":"t"}' };
     expect((await other.request("/auth/google", post)).status).toBe(409);
 
     const foreign = await setup({ ...GOOGLE, email: DEMO.email, ownsEmail: false });
     expect((await foreign.call("/auth/google", { credential: "t" })).status).toBe(409);
+  });
+
+  it("lets only existing accounts in while sign-ups are closed", async () => {
+    const { store, call } = await setup(GOOGLE);
+    const closed = { "x-internal-registrations": "" };
+    expect((await call("/auth/google", { credential: "t" }, closed)).data.code).toBe("REGISTRATIONS_CLOSED");
+    expect(await store.countUsers()).toBe(2);
+    await call("/auth/google", { credential: "t" });
+    expect((await call("/auth/google", { credential: "t" }, closed)).status).toBe(200);
   });
 
   it("refuses Google sign-in until it is configured", async () => {
@@ -99,7 +109,7 @@ describe("auth-service security", () => {
     vi.stubEnv("DEV_DATA_DIR", dir);
     let store = await AuthStore.open();
     try {
-      await store.signInWithGoogle(GOOGLE);
+      await store.signInWithGoogle(GOOGLE, true);
       const session = { user_id: "usr_demo_001", device_label: "", user_agent: "", ip_address: "" };
       await store.createSession({ ...session, refresh_token: "revoked" });
       await store.revokeAllUserSessions("usr_demo_001");
@@ -144,7 +154,7 @@ describe("auth-service security", () => {
     await store.db.query("DELETE FROM users");
     vi.stubEnv("ADMIN_PASSWORD", "");
     await AuthStore.open(store.db);
-    const admin = await store.signInWithGoogle({ ...GOOGLE, email: "owner@example.com" });
+    const admin = await store.signInWithGoogle({ ...GOOGLE, email: "owner@example.com" }, true);
     expect(admin.role).toBe("admin");
   });
 

@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { RateLimiter, requireSecret, safeEqual } from "@erlangshen/contracts/server";
 import { createGoogleVerifier, GoogleUnavailableError, type VerifyGoogle } from "./google.js";
-import { AuthStore, ConflictError, sanitizeWorkspaceMode } from "./store.js";
+import { AuthStore, ConflictError, RegistrationsClosedError, sanitizeWorkspaceMode } from "./store.js";
 import type { AuthTokens, UserProfile } from "@erlangshen/contracts";
 
 const JWT_SECRET = requireSecret("JWT_SECRET");
@@ -41,6 +41,9 @@ export function createAuthApp(
 ) {
   const app = new Hono();
   app.onError((err, c) => {
+    if (err instanceof RegistrationsClosedError) {
+      return c.json({ error: "New sign-ups are closed at the moment", code: "REGISTRATIONS_CLOSED" }, 403);
+    }
     if (err instanceof ConflictError) return c.json({ error: err.message, code: "CONFLICT" }, 409);
     if (err instanceof GoogleUnavailableError) {
       console.error(`[auth-service] ${err.message}`);
@@ -132,7 +135,9 @@ export function createAuthApp(
     }
     const google = await verifyGoogle(body.data.credential);
     if (!google) return c.json({ error: "Google sign-in was rejected", code: "INVALID_GOOGLE_TOKEN" }, 401);
-    const user = await store.signInWithGoogle(google, body.data.preferred_lang);
+    // api-gateway reads the admin's switch and strips this header from client requests
+    const allowNew = c.req.header("x-internal-registrations") === "enabled";
+    const user = await store.signInWithGoogle(google, allowNew, body.data.preferred_lang);
     const issued = await issueSessionTokens(
       user.id,
       "Web Browser",

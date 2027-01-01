@@ -272,26 +272,21 @@ export interface ReleaseItem {
   updated_by: string;
 }
 
+/** Editable by an admin. api-gateway enforces the switches; the apps show the announcement. */
 export interface PublicSystemInfo {
   site_name: string;
   support_email: string;
   registrations_enabled: boolean;
   desktop_login_enabled: boolean;
+  feedback_enabled: boolean;
   maintenance_mode: boolean;
   min_desktop_version: string;
-  default_ai_model: string;
   announcement: {
     enabled: boolean;
     variant: "info" | "warning" | "success";
     text_en: string;
     text_vi: string;
     link_url: string;
-  };
-  feature_flags: {
-    cli_access: boolean;
-    local_asr_models: boolean;
-    paddle_checkout: boolean;
-    public_feedback: boolean;
   };
   latest_release: ReleaseItem | null;
   server_time: string;

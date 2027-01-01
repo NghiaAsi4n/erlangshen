@@ -102,6 +102,9 @@ type UserPatch = Partial<Pick<StoredUser, (typeof USER_PATCH_COLUMNS)[number]>>;
 /** The email or username belongs to another account. */
 export class ConflictError extends Error {}
 
+/** The admin has closed sign-ups and this person has no account yet. */
+export class RegistrationsClosedError extends Error {}
+
 const normalize = (email: string) => email.trim().toLowerCase();
 const newId = (prefix: string, bytes = 6) => `${prefix}_${crypto.randomBytes(bytes).toString("hex")}`;
 export class AuthStore {
@@ -209,7 +212,7 @@ export class AuthStore {
   }
 
   /** Finds or creates the account of a Google identity. */
-  async signInWithGoogle(google: GoogleIdentity, preferred_lang?: LangCode): Promise<StoredUser> {
+  async signInWithGoogle(google: GoogleIdentity, allowNew: boolean, preferred_lang?: LangCode): Promise<StoredUser> {
     const [known] = await this.db.query<StoredUser>("SELECT * FROM users WHERE google_sub = $1", [google.sub]);
     if (known) return known;
     if (google.ownsEmail) {
@@ -219,6 +222,7 @@ export class AuthStore {
       );
       if (linked) return linked;
     }
+    if (!allowNew) throw new RegistrationsClosedError();
     return this.createUser({ email: google.email, google_sub: google.sub, display_name: google.name, preferred_lang });
   }
 

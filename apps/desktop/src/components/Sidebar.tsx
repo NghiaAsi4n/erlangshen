@@ -1,22 +1,22 @@
 import { useState } from "react";
 import {
-  ChevronRight,
-  Cpu,
+  CheckCircle2,
+  ChevronDown,
   Download,
-  Folder,
-  FolderOpen,
+  Ellipsis,
   FolderPlus,
   LogIn,
-  MessageSquare,
-  PanelLeftClose,
+  LogOut,
   Plus,
+  RefreshCw,
+  Search,
   Trash2,
   Upload,
-  Wifi,
-  WifiOff,
-  CheckCircle2,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import type { EngineCapabilities, StudioProject } from "../types";
+import { Menu, MenuDivider, MenuHeading, MenuItem } from "./Menu";
 
 const CURRENT_APP_VERSION = "0.1.0";
 
@@ -31,7 +31,8 @@ interface ReleaseSummary {
 interface SidebarProps {
   projects: StudioProject[];
   activeProjectId: string;
-  activeChatId: string | null;
+  activeChatId: string;
+  busyChatId: string | null;
   engine: EngineCapabilities;
   userLabel: string | null;
   userPlan: string | null;
@@ -43,11 +44,22 @@ interface SidebarProps {
   onNewChat: () => void;
   onNewProject: () => void;
   onDeleteProject: (projectId: string) => void;
-  onExportEsproj: () => void;
-  onImportEsproj: (jsonText: string) => void;
-  onCollapse: () => void;
+  onExport: () => void;
+  onImport: () => void;
   onDesktopLogin: () => void;
+  onSignOut: () => void;
   onRefreshEngine: () => void;
+}
+
+const ROW = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-ink hover:bg-hover";
+
+function NavButton({ icon: Icon, label, primary, onClick }: { icon: LucideIcon; label: string; primary?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={`${ROW} ${primary ? "bg-active hover:bg-active" : ""}`}>
+      <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={1.75} />
+      <span className="truncate">{label}</span>
+    </button>
+  );
 }
 
 function compareSemver(a: string, b: string): number {
@@ -64,6 +76,7 @@ export function Sidebar({
   projects,
   activeProjectId,
   activeChatId,
+  busyChatId,
   engine,
   userLabel,
   userPlan,
@@ -75,22 +88,17 @@ export function Sidebar({
   onNewChat,
   onNewProject,
   onDeleteProject,
-  onExportEsproj,
-  onImportEsproj,
-  onCollapse,
+  onExport,
+  onImport,
   onDesktopLogin,
+  onSignOut,
   onRefreshEngine,
 }: SidebarProps) {
-  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({
-    prj_01: true,
-    prj_02: false,
-  });
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  /** null while the search box is closed. */
+  const [query, setQuery] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<"idle" | "checking" | "latest" | "available" | "offline">("idle");
   const [latestRelease, setLatestRelease] = useState<ReleaseSummary | null>(null);
-
-  function toggleProject(id: string) {
-    setExpandedProjects((prev) => ({ ...prev, [id]: !prev[id] }));
-  }
 
   async function checkUpdates() {
     setUpdateState("checking");
@@ -129,271 +137,180 @@ export function Sidebar({
     }
   }
 
-  function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    file.text().then((txt) => onImportEsproj(txt)).catch(() => {});
-    e.target.value = "";
-  }
+  const needle = (query ?? "").trim().toLowerCase();
+  const visibleProjects = projects
+    .map((p) => ({
+      ...p,
+      chats: p.name.toLowerCase().includes(needle) ? p.chats : p.chats.filter((c) => c.title.toLowerCase().includes(needle)),
+    }))
+    .filter((p) => !needle || p.chats.length > 0);
+
+  const updateLabel = {
+    idle: "Kiểm tra cập nhật",
+    checking: "Đang kiểm tra...",
+    latest: "Đang dùng bản mới nhất",
+    available: `Có bản mới ${latestRelease?.version ?? ""}`,
+    offline: "Không tải được thông tin cập nhật",
+  }[updateState];
 
   return (
-    <aside className="flex h-full w-[272px] shrink-0 flex-col border-r border-white/[0.08] bg-[#141413] select-none">
-      {/* Top Brand + Collapse */}
-      <div className="flex h-12 items-center justify-between px-3">
-        <div className="flex items-center gap-2 px-1">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#d99b52]/20 font-mono text-[11px] font-bold text-[#e5b869]">
-            ES
-          </span>
-          <span className="text-[13px] font-semibold tracking-wide text-[#ecebe6]">
-            Erlang Shen
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onCollapse}
-          title="Thu gọn sidebar"
-          className="rounded-md p-1.5 text-[#9c9a92] transition hover:bg-white/[0.06] hover:text-[#ecebe6]"
-        >
-          <PanelLeftClose className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Primary Actions */}
-      <div className="space-y-1.5 px-3 pb-2">
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-[#1f1e1c] px-3 py-2 text-[13px] font-medium text-[#ecebe6] transition hover:bg-[#2a2925]"
-        >
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#d99b52] text-black">
-            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-          </span>
-          <span>New Film Chat</span>
-        </button>
-
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={onNewProject}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.02] py-1.5 text-[11px] text-[#c7c5bd] hover:bg-white/[0.06]"
-          >
-            <FolderPlus className="h-3.5 w-3.5 text-[#d99b52]" />
-            <span>New Project</span>
-          </button>
-          <button
-            type="button"
-            onClick={onExportEsproj}
-            title="Xuất .esproj"
-            className="flex items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-[#c7c5bd] hover:bg-white/[0.06]"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </button>
-          <label
-            title="Nhập .esproj"
-            className="flex cursor-pointer items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-[#c7c5bd] hover:bg-white/[0.06]"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <input type="file" accept=".esproj,.json" onChange={handleImportFile} className="hidden" />
-          </label>
-        </div>
-      </div>
-
-      {/* Scrollable Projects & Recents */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-5">
-        <div>
-          <div className="px-2 pb-1.5 text-[11px] font-medium text-[#7c7a73]">
-            Projects ({projects.length})
-          </div>
-          <div className="space-y-0.5">
-            {projects.map((prj) => {
-              const isOpen = expandedProjects[prj.id] ?? prj.id === activeProjectId;
-              return (
-                <div key={prj.id}>
-                  <div className="group flex items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] text-[#d6d4cd] transition hover:bg-white/[0.05]">
-                    <button
-                      type="button"
-                      onClick={() => toggleProject(prj.id)}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
-                      <ChevronRight
-                        className={`h-3 w-3 shrink-0 text-[#7c7a73] transition-transform ${
-                          isOpen ? "rotate-90" : ""
-                        }`}
-                      />
-                      {isOpen ? (
-                        <FolderOpen className="h-4 w-4 shrink-0 text-[#d99b52]" />
-                      ) : (
-                        <Folder className="h-4 w-4 shrink-0 text-[#9c9a92]" />
-                      )}
-                      <span className="truncate font-medium">{prj.name}</span>
-                    </button>
-                    <div className="flex items-center gap-1">
-                      {!prj.online && (
-                        <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-[#9c9a92]">
-                          Offline
-                        </span>
-                      )}
-                      {projects.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteProject(prj.id)}
-                          title="Xóa dự án"
-                          className="hidden rounded p-0.5 text-[#7c7a73] hover:text-red-400 group-hover:block"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isOpen && (
-                    <div className="mt-0.5 ml-5 space-y-0.5 border-l border-white/[0.07] pl-2">
-                      {prj.chats.map((chat) => {
-                        const selected = prj.id === activeProjectId && chat.id === activeChatId;
-                        return (
-                          <button
-                            key={chat.id}
-                            type="button"
-                            onClick={() => onSelectChat(prj.id, chat.id)}
-                            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition ${
-                              selected
-                                ? "bg-white/[0.09] font-medium text-[#f4f3ef]"
-                                : "text-[#9c9a92] hover:bg-white/[0.04] hover:text-[#ecebe6]"
-                            }`}
-                          >
-                            <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                            <span className="truncate">{chat.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div>
-          <div className="px-2 pb-1.5 text-[11px] font-medium text-[#7c7a73]">Recents</div>
-          <div className="space-y-0.5">
-            {projects.flatMap((p) =>
-              p.chats.map((c) => {
-                const selected = p.id === activeProjectId && c.id === activeChatId;
-                return (
-                  <button
-                    key={`rec-${c.id}`}
-                    type="button"
-                    onClick={() => onSelectChat(p.id, c.id)}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
-                      selected
-                        ? "bg-white/[0.08] text-[#f4f3ef]"
-                        : "text-[#9c9a92] hover:bg-white/[0.04] hover:text-[#ecebe6]"
-                    }`}
-                  >
-                    <span className="truncate">{c.title}</span>
-                    {!p.online && <span className="ml-2 text-[10px] text-[#7c7a73]">Offline</span>}
-                  </button>
-                );
-              }),
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Footer Pills (Real Update Check + Engine Capabilities + Account) */}
-      <div className="space-y-2 border-t border-white/[0.07] p-3">
-        <button
-          type="button"
-          onClick={checkUpdates}
-          className="flex w-full flex-col gap-1 rounded-lg border border-white/[0.08] bg-[#1e1d1b] px-3 py-2 text-left text-[12px] text-[#dcdad2] transition hover:bg-[#272623]"
-        >
-          <span className="flex items-center gap-2">
-            {updateState === "latest" ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Download className="h-3.5 w-3.5 text-[#d99b52]" />
-            )}
-            <span>
-              {updateState === "checking"
-                ? "Checking releases..."
-                : updateState === "available"
-                  ? `Update Available · ${latestRelease?.version}`
-                  : updateState === "latest"
-                    ? `Up to date · v${CURRENT_APP_VERSION}`
-                    : updateState === "offline"
-                      ? `Feed offline · v${CURRENT_APP_VERSION}`
-                      : `Check Updates · v${CURRENT_APP_VERSION}`}
-            </span>
-          </span>
-          {updateState === "available" && latestRelease?.sha256 && (
-            <span className="truncate font-mono text-[9.5px] text-[#9c9a92]">
-              SHA256: {latestRelease.sha256.slice(0, 18)}...
-            </span>
-          )}
-        </button>
-
-        {/* Local Engine status & capabilities */}
-        <div className="space-y-1.5 rounded-lg bg-white/[0.02] px-2 py-1.5 text-[11px] text-[#9c9a92]">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              {engine.online ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span>Engine: {engine.online ? "Online" : "Offline"}</span>
-            </span>
-            <button
-              type="button"
-              onClick={onRefreshEngine}
-              className="text-[10px] text-[#7c7a73] hover:text-[#ecebe6]"
-            >
-              Check
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-line bg-rail select-none">
+      <nav className="space-y-0.5 px-2 pt-2">
+        <NavButton icon={Plus} label="Phiên mới" primary onClick={onNewChat} />
+        {query === null ? (
+          <NavButton icon={Search} label="Tìm kiếm" onClick={() => setQuery("")} />
+        ) : (
+          <div className="flex h-9 items-center gap-3 rounded-lg border border-line bg-canvas px-2.5 focus-within:border-link">
+            <Search className="h-[17px] w-[17px] shrink-0 text-muted" strokeWidth={1.75} />
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery(null);
+              }}
+              placeholder="Tìm phiên, dự án"
+              aria-label="Tìm phiên, dự án"
+              className="min-w-0 flex-1 bg-transparent text-[14px] placeholder-faint outline-none"
+            />
+            <button type="button" aria-label="Đóng tìm kiếm" onClick={() => setQuery(null)} className="rounded p-0.5 text-muted hover:text-ink">
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          {engine.online && (
-            <div className="flex flex-wrap gap-1 font-mono text-[9.5px]">
-              <span className={`rounded px-1.5 py-0.5 ${engine.ffmpegAvailable ? "bg-emerald-500/15 text-emerald-300" : "bg-white/5 text-[#7c7a73]"}`}>
-                FFmpeg
-              </span>
-              <span className={`rounded px-1.5 py-0.5 ${engine.ytDlpAvailable ? "bg-emerald-500/15 text-emerald-300" : "bg-white/5 text-[#7c7a73]"}`}>
-                yt-dlp
-              </span>
-              <span className={`rounded px-1.5 py-0.5 ${engine.whisperAvailable ? "bg-emerald-500/15 text-emerald-300" : "bg-white/5 text-[#7c7a73]"}`}>
-                ASR
-              </span>
-              <span className="inline-flex items-center gap-0.5 rounded bg-white/[0.06] px-1.5 py-0.5 text-[#dcdad2]">
-                <Cpu className="h-2.5 w-2.5" />
-                {engine.recommendedEncoder}
-              </span>
-            </div>
+        )}
+        <NavButton icon={FolderPlus} label="Dự án mới" onClick={onNewProject} />
+        <NavButton icon={Upload} label="Nhập .esproj" onClick={onImport} />
+        <NavButton icon={Download} label="Xuất .esproj" onClick={onExport} />
+        <Menu
+          label="Thêm"
+          trigger={
+            <>
+              <Ellipsis className="h-[17px] w-[17px] shrink-0" strokeWidth={1.75} />
+              <span>Thêm</span>
+            </>
+          }
+          triggerClassName={ROW}
+          placement="top-full left-0 mt-1 w-full"
+        >
+          {() => (
+            <>
+              <MenuItem
+                icon={updateState === "latest" ? CheckCircle2 : Download}
+                label={updateLabel}
+                hint={
+                  updateState === "available" && latestRelease?.sha256
+                    ? `SHA256: ${latestRelease.sha256.slice(0, 18)}...`
+                    : `Phiên bản hiện tại: ${CURRENT_APP_VERSION}`
+                }
+                onClick={checkUpdates}
+              />
+              <MenuItem
+                icon={RefreshCw}
+                label="Kiểm tra Local Engine"
+                hint={engine.online ? "Đang chạy" : "Chưa kết nối"}
+                onClick={onRefreshEngine}
+              />
+            </>
           )}
-        </div>
+        </Menu>
+      </nav>
 
-        {/* Account / Browser Sign-in Pill */}
+      <div className="mt-4 flex-1 space-y-3 overflow-y-auto px-2 pb-3">
+        {needle && visibleProjects.length === 0 && (
+          <p className="px-2.5 text-[13px] text-faint">Không tìm thấy phiên nào.</p>
+        )}
+        {visibleProjects.map((prj) => {
+          const open = Boolean(needle) || !collapsed[prj.id];
+          return (
+            <section key={prj.id}>
+              <div className="group flex h-8 items-center gap-1 px-2.5 text-[12.5px] text-faint">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [prj.id]: !prev[prj.id] }))}
+                  className="flex min-w-0 items-center gap-1.5 hover:text-ink"
+                >
+                  <span className="truncate">{prj.name}</span>
+                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+                </button>
+                {!prj.online && <span className="shrink-0">· Offline</span>}
+                <span className="flex-1" />
+                {projects.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteProject(prj.id)}
+                    title="Xóa dự án"
+                    aria-label={`Xóa dự án ${prj.name}`}
+                    className="rounded p-0.5 opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {open &&
+                prj.chats.map((chat) => {
+                  const selected = prj.id === activeProjectId && chat.id === activeChatId;
+                  return (
+                    <button
+                      key={chat.id}
+                      type="button"
+                      aria-current={selected || undefined}
+                      onClick={() => onSelectChat(prj.id, chat.id)}
+                      className={`${ROW} ${selected ? "bg-hover" : ""}`}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+                      {chat.id === busyChatId && <span title="Đang xử lý" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-link" />}
+                    </button>
+                  );
+                })}
+            </section>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center gap-1 border-t border-line p-2">
+        <Menu
+          label="Tài khoản"
+          className="min-w-0 flex-1"
+          trigger={
+            <>
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[10px] font-semibold text-white">
+                {userLabel ? userLabel.slice(0, 2).toUpperCase() : <LogIn className="h-3 w-3" />}
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {userLabel ?? "Chưa đăng nhập"}
+                {userPlan && <span className="text-[12.5px] text-faint capitalize"> · {userPlan}</span>}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+            </>
+          }
+          triggerClassName={`${ROW} gap-2.5 px-2`}
+          placement="bottom-full left-0 mb-1.5 w-[230px]"
+        >
+          {(close) => (
+            <>
+              {quotaLabel && <MenuHeading>{quotaLabel}</MenuHeading>}
+              {authStatus && <MenuHeading>{authStatus}</MenuHeading>}
+              <div title={hwid} className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">
+                {hwid}
+              </div>
+              <MenuDivider />
+              {userLabel ? (
+                <MenuItem icon={LogOut} label="Đăng xuất" onClick={() => { close(); onSignOut(); }} />
+              ) : (
+                <MenuItem icon={LogIn} label="Đăng nhập bằng trình duyệt" onClick={onDesktopLogin} />
+              )}
+            </>
+          )}
+        </Menu>
         <button
           type="button"
-          onClick={onDesktopLogin}
-          title={`HWID: ${hwid}`}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+          onClick={onRefreshEngine}
+          title={`Local Engine: ${engine.online ? "đang chạy" : "chưa kết nối"}`}
+          aria-label="Kiểm tra Local Engine"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-hover"
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#2c2b27] text-[11px] font-semibold text-[#e5b869]">
-              {userLabel ? userLabel.slice(0, 2).toUpperCase() : <LogIn className="h-3.5 w-3.5" />}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-[12.5px] font-medium text-[#ecebe6]">
-                {userLabel ?? "Đăng nhập trình duyệt"}
-              </div>
-              <div className="truncate text-[10.5px] text-[#8d8b83]">
-                {quotaLabel ?? authStatus ?? `HWID · ${hwid.slice(0, 10)}`}
-              </div>
-            </div>
-          </div>
-          <span className="rounded bg-[#d99b52]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#e5b869]">
-            {userPlan ? userPlan : userLabel ? "FREE" : "SIGN IN"}
-          </span>
+          <span className={`h-3.5 w-3.5 rounded-full border-2 ${engine.online ? "border-emerald-600" : "border-[#cfcfca]"}`} />
         </button>
       </div>
     </aside>

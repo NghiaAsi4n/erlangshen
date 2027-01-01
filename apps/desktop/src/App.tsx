@@ -1,18 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowUp,
-  Film,
-  Layers,
-  Mic,
-  PanelLeftOpen,
-  PanelRightOpen,
-  Paperclip,
-  Scissors,
-  Sparkles,
-  WifiOff,
-} from "lucide-react";
+import { Film, WifiOff } from "lucide-react";
+import { Composer } from "./components/Composer";
+import { ErlangMark } from "./components/ErlangMark";
 import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
+import { TitleBar } from "./components/TitleBar";
 import type {
   ArtifactTab,
   ChatMessage,
@@ -116,6 +108,15 @@ function loadInitialProjects(): StudioProject[] {
   }
 }
 
+async function openExternal(url: string) {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("open_external_url", { url });
+  } catch {
+    window.open(url, "_blank");
+  }
+}
+
 /** fetch() reports an unreachable server as a bare TypeError. */
 function errorText(err: unknown): string {
   if (err instanceof TypeError) return "Không kết nối được tới máy chủ hoặc Local Engine.";
@@ -131,7 +132,8 @@ export function App() {
   const [artifactTab, setArtifactTab] = useState<ArtifactTab>("scenes");
 
   const [prompt, setPrompt] = useState("");
-  const [sending, setSending] = useState(false);
+  /** Chat whose request is running, or null. */
+  const [busyChatId, setBusyChatId] = useState<string | null>(null);
   const [sceneThreshold, setSceneThreshold] = useState(0.3);
 
   const [engine, setEngine] = useState<EngineCapabilities>({
@@ -168,9 +170,41 @@ export function App() {
   const [redoStack, setRedoStack] = useState<Array<{ scenes: SceneItem[]; scriptText: string }>>([]);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const activeChat = activeProject.chats.find((c) => c.id === activeChatId) ?? activeProject.chats[0];
+
+  // Back / forward through the chats opened in this session
+  const [history, setHistory] = useState({
+    entries: [{ projectId: activeProject.id, chatId: activeChat.id }],
+    index: 0,
+  });
+  useEffect(() => {
+    setHistory((h) => {
+      const current = h.entries[h.index];
+      if (current.projectId === activeProject.id && current.chatId === activeChat.id) return h;
+      const entries = [...h.entries.slice(0, h.index + 1), { projectId: activeProject.id, chatId: activeChat.id }];
+      return { entries, index: entries.length - 1 };
+    });
+  }, [activeProject.id, activeChat.id]);
+
+  /** Nearest history entry in that direction whose chat still exists, or -1. */
+  function historyTarget(dir: -1 | 1): number {
+    for (let i = history.index + dir; i >= 0 && i < history.entries.length; i += dir) {
+      const { projectId, chatId } = history.entries[i];
+      const isCurrent = projectId === activeProject.id && chatId === activeChat.id;
+      if (!isCurrent && projects.some((p) => p.id === projectId && p.chats.some((c) => c.id === chatId))) return i;
+    }
+    return -1;
+  }
+
+  function navigateHistory(dir: -1 | 1) {
+    const index = historyTarget(dir);
+    if (index < 0) return;
+    setHistory((h) => ({ ...h, index }));
+    handleSelectChat(history.entries[index].projectId, history.entries[index].chatId);
+  }
 
   // Persist projects to localStorage & Tauri disk
   useEffect(() => {
@@ -224,6 +258,7 @@ export function App() {
     setUserLabel(null);
     setUserPlan(null);
     setQuotaLabel(null);
+    setAuthStatus(null);
   }
 
   /** Calls the API as the signed-in user, renewing the one-hour access token when it has expired. */
@@ -496,6 +531,11 @@ export function App() {
     }
   }
 
+  function openStudio(tab: ArtifactTab) {
+    setArtifactTab(tab);
+    setArtifactOpen(true);
+  }
+
   async function pickVideoFile() {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -504,7 +544,8 @@ export function App() {
         updateActiveChat((c) => ({ ...c, videoPath: picked }));
       }
     } catch {
-      // Browser preview fallback: focus input
+      // The browser preview has no file dialog, so offer the path field instead
+      openStudio("scenes");
     }
   }
 
@@ -549,13 +590,7 @@ export function App() {
       });
       if (!res.ok) throw new Error("API Gateway offline");
       const data = (await res.json()) as { flow_id: string; poll_token: string };
-      const url = `${WEB_BASE}/?desktop_flow=${encodeURIComponent(data.flow_id)}`;
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("open_external_url", { url });
-      } catch {
-        window.open(url, "_blank");
-      }
+      await openExternal(`${WEB_BASE}/?desktop_flow=${encodeURIComponent(data.flow_id)}`);
       setAuthStatus("Chờ xác nhận trình duyệt...");
 
       for (let i = 0; i < 40; i++) {
@@ -603,7 +638,7 @@ export function App() {
   }
 
   async function runSceneBreakdown(): Promise<SceneItem[]> {
-    if (!activeChat.videoPath) throw new Error("Hãy chọn video nguồn trong Studio Panel trước.");
+    if (!activeChat.videoPath) throw new Error("Hãy chọn video nguồn trong Studio trước.");
     const data = await readJson<{ scenes: Array<Omit<SceneItem, "selected">>; duration_ms: number }>(
       await engineFetch(`/projects/${activeProject.id}/scenes`, {
         video_path: activeChat.videoPath,
@@ -755,9 +790,9 @@ export function App() {
 
   async function handleSend(textOverride?: string) {
     const text = (textOverride ?? prompt).trim();
-    if (!text || sending) return;
+    if (!text || busyChatId) return;
     setPrompt("");
-    setSending(true);
+    setBusyChatId(activeChat.id);
 
     const userMsg: ChatMessage = {
       id: `m_u_${Date.now()}`,
@@ -778,9 +813,9 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã tách **${activeProject.name}** thành ${scenes.length} cảnh. Mở Studio Panel để chọn, sắp xếp hoặc chỉnh sửa từng cảnh.`,
+          content: `Tôi đã tách **${activeProject.name}** thành ${scenes.length} cảnh. Mở Studio để chọn, sắp xếp hoặc chỉnh sửa từng cảnh.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "Scene Breakdown", subtitle: `${scenes.length} cảnh`, tab: "scenes" },
+          artifactCard: { title: "Tách cảnh", subtitle: `${scenes.length} cảnh`, tab: "scenes" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("scenes");
@@ -790,9 +825,9 @@ export function App() {
         const reply: ChatMessage = {
           id: `m_a_${Date.now()}`,
           role: "assistant",
-          content: `Tôi đã tạo giọng đọc bằng **${voiceProvider}** (${voiceId}). Mở tab Voice để nghe thử hoặc đổi tốc độ đọc.`,
+          content: `Tôi đã tạo giọng đọc bằng **${voiceProvider}** (${voiceId}). Mở tab Giọng đọc để nghe thử hoặc đổi tốc độ đọc.`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "Voiceover Synthesis", subtitle: voiceId, tab: "voice" },
+          artifactCard: { title: "Giọng đọc", subtitle: voiceId, tab: "voice" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("voice");
@@ -804,7 +839,7 @@ export function App() {
           role: "assistant",
           content: `${res.full_script}\n\n— Đã trừ ${res.credits_used} AI credits (${res.provider}).`,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: "AI Film Script", subtitle: `${res.lines.length} scenes · ${res.provider}`, tab: "script" },
+          artifactCard: { title: "Kịch bản phim", subtitle: `${res.lines.length} cảnh · ${res.provider}`, tab: "script" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("script");
@@ -819,328 +854,252 @@ export function App() {
       };
       updateActiveChat((c) => ({ ...c, messages: [...c.messages, errMsg] }));
     } finally {
-      setSending(false);
+      setBusyChatId(null);
     }
   }
 
-  const QUICK_CHIPS = [
-    { label: "Phân tích Scene Breakdown", icon: Layers, prompt: "Phân tích và tách cảnh tự động cho video nguồn" },
-    { label: "Viết kịch bản tóm tắt 90s", icon: Sparkles, prompt: "Viết kịch bản tóm tắt 90s phong cách điện ảnh" },
-    { label: "Tạo giọng đọc", icon: Mic, prompt: "Tạo giọng đọc tiếng Việt cho kịch bản hiện tại" },
-    { label: "Mở Timeline & Export", icon: Scissors, action: () => { setArtifactTab("timeline"); setArtifactOpen(true); } },
-  ];
-
   const isEmptyChat = activeChat.messages.length === 0;
+  const greetingName = userLabel?.split("@")[0];
+
+  const composer = (
+    <Composer
+      prompt={prompt}
+      placeholder={isEmptyChat ? "Mô tả thước phim hoặc đặt câu hỏi" : "Nhắn tiếp cho Erlang Shen"}
+      sending={busyChatId !== null}
+      projects={projects}
+      activeProject={activeProject}
+      chat={activeChat}
+      engine={engine}
+      onChangePrompt={setPrompt}
+      onSend={handleSend}
+      onSelectProject={(p) => { if (p.id !== activeProject.id) handleSelectChat(p.id, p.chats[0].id); }}
+      onPickVideo={pickVideoFile}
+      onOpenStudio={openStudio}
+      onRefreshEngine={probeEngine}
+      onChangeChat={(patch) => updateActiveChat((c) => ({ ...c, ...patch }))}
+    />
+  );
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#1b1a18] text-[#ecebe6]">
-      {sidebarOpen && (
-        <Sidebar
-          projects={projects}
-          activeProjectId={activeProject.id}
-          activeChatId={activeChat.id}
-          engine={engine}
-          userLabel={userLabel}
-          userPlan={userPlan}
-          quotaLabel={quotaLabel}
-          authStatus={authStatus}
-          hwid={hwid}
-          apiBase={API_BASE}
-          onSelectChat={handleSelectChat}
-          onNewChat={handleNewChat}
-          onNewProject={handleNewProject}
-          onDeleteProject={handleDeleteProject}
-          onExportEsproj={handleExportEsproj}
-          onImportEsproj={handleImportEsproj}
-          onCollapse={() => setSidebarOpen(false)}
-          onDesktopLogin={startDesktopLogin}
-          onRefreshEngine={probeEngine}
-        />
-      )}
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
+      <TitleBar
+        title={activeChat.title}
+        sidebarOpen={sidebarOpen}
+        studioOpen={artifactOpen}
+        canGoBack={historyTarget(-1) >= 0}
+        canGoForward={historyTarget(1) >= 0}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onSetStudioOpen={setArtifactOpen}
+        onBack={() => navigateHistory(-1)}
+        onForward={() => navigateHistory(1)}
+        onWhatsNew={() => openExternal(`${WEB_BASE}/updates`)}
+        onNewChat={handleNewChat}
+        onNewProject={handleNewProject}
+        onImport={() => importRef.current?.click()}
+        onExport={handleExportEsproj}
+      />
+      <input
+        ref={importRef}
+        type="file"
+        accept=".esproj,.json"
+        className="hidden"
+        onChange={(e) => {
+          e.target.files?.[0]?.text().then(handleImportEsproj).catch(() => {});
+          e.target.value = "";
+        }}
+      />
 
-      {/* Center Claude-style Chat Canvas */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-4">
-          <div className="flex min-w-0 items-center gap-2">
-            {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                className="rounded-md p-1.5 text-[#9c9a92] hover:bg-white/[0.06] hover:text-white"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </button>
-            )}
-            <span className="truncate text-[13px] font-medium text-[#e5e3dc]">{activeChat.title}</span>
-            <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[10.5px] text-[#9c9a92]">
-              {activeProject.name}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setArtifactOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] transition ${
-              artifactOpen
-                ? "border-[#d99b52]/40 bg-[#d99b52]/15 text-[#e5b869]"
-                : "border-white/[0.08] bg-white/[0.03] text-[#c7c5bd] hover:bg-white/[0.07]"
-            }`}
-          >
-            <PanelRightOpen className="h-3.5 w-3.5" />
-            <span>Studio Panel</span>
-          </button>
-        </header>
-
-        {offlineBanner && (
-          <div className="mx-6 mt-3 flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-200">
-            <WifiOff className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 break-words">{offlineBanner}</span>
-          </div>
+      <div className="flex min-h-0 flex-1">
+        {sidebarOpen && (
+          <Sidebar
+            projects={projects}
+            activeProjectId={activeProject.id}
+            activeChatId={activeChat.id}
+            busyChatId={busyChatId}
+            engine={engine}
+            userLabel={userLabel}
+            userPlan={userPlan}
+            quotaLabel={quotaLabel}
+            authStatus={authStatus}
+            hwid={hwid}
+            apiBase={API_BASE}
+            onSelectChat={handleSelectChat}
+            onNewChat={handleNewChat}
+            onNewProject={handleNewProject}
+            onDeleteProject={handleDeleteProject}
+            onExport={handleExportEsproj}
+            onImport={() => importRef.current?.click()}
+            onDesktopLogin={startDesktopLogin}
+            onSignOut={signOut}
+            onRefreshEngine={probeEngine}
+          />
         )}
 
-        <div className="flex-1 overflow-y-auto px-6">
+        <main className="flex min-w-0 flex-1 flex-col">
+          {offlineBanner && (
+            <div role="alert" className="mx-6 mt-2 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 break-words">{offlineBanner}</span>
+            </div>
+          )}
+
           {isEmptyChat ? (
-            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center pb-12 text-center">
-              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#d99b52]/35 bg-[#d99b52]/15 font-mono text-sm font-bold text-[#e5b869]">
-                ES
-              </div>
-              <h1 className="text-[28px] font-medium tracking-tight text-[#f4f3ef]">
-                Hôm nay ngài muốn dựng thước phim nào?
-              </h1>
-              <p className="mt-2 max-w-md text-[13.5px] text-[#9c9a92]">
-                Local-first AI Director Studio · Đính kèm video nguồn hoặc YouTube URL, tách cảnh, viết kịch bản và lồng tiếng ngay tại đây.
-              </p>
-
-              <div className="mt-8 w-full rounded-2xl border border-white/[0.11] bg-[#242320] p-3 shadow-2xl">
-                <textarea
-                  rows={3}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
-                  placeholder="Mô tả phong cách tóm tắt, nhịp phim hoặc yêu cầu AI đạo diễn..."
-                  className="w-full resize-none bg-transparent px-1 text-[14px] leading-relaxed text-[#f4f3ef] placeholder-[#7c7a73] outline-none"
-                />
-                <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => { setArtifactTab("scenes"); setArtifactOpen(true); }}
-                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] text-[#b4b2aa] hover:bg-white/[0.06] hover:text-white"
-                    >
-                      <Paperclip className="h-3.5 w-3.5" />
-                      <span className="max-w-[160px] truncate font-mono text-[11px]">
-                        {activeChat.videoPath || "Attach video"}
-                      </span>
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!prompt.trim() || sending}
-                    onClick={() => handleSend()}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d99b52] text-black transition hover:bg-[#e5b869] disabled:opacity-35"
-                  >
-                    <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                  </button>
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
+              <div className="w-full max-w-[680px]">
+                <div className="relative mb-6 px-16 text-center">
+                  <h1 className="font-serif text-[31px] leading-tight tracking-tight text-balance">
+                    {greetingName ? `${greetingName}, hôm nay dựng phim gì?` : "Hôm nay ngài muốn dựng thước phim nào?"}
+                  </h1>
+                  <ErlangMark className="absolute right-5 -bottom-6 h-12" />
                 </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {QUICK_CHIPS.map((chip) => {
-                  const Icon = chip.icon;
-                  return (
-                    <button
-                      key={chip.label}
-                      type="button"
-                      onClick={() => (chip.action ? chip.action() : handleSend(chip.prompt))}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#21201d] px-3.5 py-1.5 text-[12px] text-[#c7c5bd] transition hover:border-[#d99b52]/40 hover:bg-[#2a2925] hover:text-white"
-                    >
-                      <Icon className="h-3.5 w-3.5 text-[#d99b52]" />
-                      <span>{chip.label}</span>
-                    </button>
-                  );
-                })}
+                {composer}
               </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl space-y-6 py-6">
-              {activeChat.messages.map((m) => (
-                <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[85%] space-y-2.5 ${
-                      m.role === "user"
-                        ? "rounded-2xl bg-[#2a2925] px-4 py-3 text-[14px] text-[#f4f3ef]"
-                        : "text-[14px] leading-relaxed text-[#e6e4dc]"
-                    }`}
-                  >
-                    {m.role === "assistant" && (
-                      <div className="flex items-center gap-2 text-[11.5px] font-medium text-[#d99b52]">
-                        <span>Erlang Shen</span>
-                        <span className="text-[#7c7a73]">· {m.timestamp}</span>
-                      </div>
-                    )}
-                    <div className="whitespace-pre-wrap">{m.content}</div>
-
-                    {m.artifactCard && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setArtifactTab(m.artifactCard!.tab);
-                          setArtifactOpen(true);
-                        }}
-                        className="mt-2 flex w-full items-center justify-between rounded-xl border border-white/[0.1] bg-[#22211e] px-4 py-3 text-left transition hover:border-[#d99b52]/45 hover:bg-[#2a2925]"
+            <>
+              <div className="min-h-0 flex-1 overflow-y-auto px-6">
+                <div className="mx-auto max-w-[720px] space-y-6 py-6">
+                  {activeChat.messages.map((m) => (
+                    <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                      <div
+                        className={`max-w-[85%] text-[14.5px] leading-relaxed ${
+                          m.role === "user" ? "rounded-2xl bg-hover px-4 py-2.5" : ""
+                        }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d99b52]/15 text-[#e5b869]">
-                            <Film className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <div className="text-[13px] font-medium text-[#f4f3ef]">{m.artifactCard.title}</div>
-                            <div className="text-[11px] text-[#9c9a92]">{m.artifactCard.subtitle}</div>
-                          </div>
-                        </div>
-                        <span className="text-[11.5px] font-medium text-[#e5b869]">Mở Studio →</span>
-                      </button>
-                    )}
-                  </div>
+                        <div className="break-words whitespace-pre-wrap">{m.content}</div>
+                        {m.artifactCard && (
+                          <button
+                            type="button"
+                            onClick={() => openStudio(m.artifactCard!.tab)}
+                            className="mt-3 flex w-full items-center gap-3 rounded-xl border border-line px-3.5 py-3 text-left hover:bg-rail"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-hover">
+                              <Film className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13.5px] font-medium">{m.artifactCard.title}</span>
+                              <span className="block truncate text-[12px] text-faint">{m.artifactCard.subtitle}</span>
+                            </span>
+                            <span className="shrink-0 text-[12.5px] text-muted">Mở Studio</span>
+                          </button>
+                        )}
+                        {m.role === "assistant" && <div className="mt-1.5 text-[12px] text-faint">{m.timestamp}</div>}
+                      </div>
+                    </div>
+                  ))}
+                  {busyChatId === activeChat.id && (
+                    <div role="status" className="flex items-center gap-2.5 text-[13.5px] text-muted">
+                      <ErlangMark className="h-5 animate-pulse" />
+                      Đang xử lý...
+                    </div>
+                  )}
+                  <div ref={endRef} />
                 </div>
-              ))}
-              <div ref={endRef} />
-            </div>
-          )}
-        </div>
-
-        {!isEmptyChat && (
-          <div className="shrink-0 px-6 pb-5 pt-2">
-            <div className="mx-auto max-w-3xl rounded-2xl border border-white/[0.1] bg-[#242320] p-2.5 shadow-xl">
-              <div className="flex items-end gap-2">
-                <textarea
-                  rows={2}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
-                  placeholder="Nhắn tiếp cho Erlang Shen AI Director..."
-                  className="flex-1 resize-none bg-transparent px-2 py-1 text-[13.5px] text-[#f4f3ef] placeholder-[#7c7a73] outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={!prompt.trim() || sending}
-                  onClick={() => handleSend()}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#d99b52] text-black transition hover:bg-[#e5b869] disabled:opacity-35"
-                >
-                  <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                </button>
               </div>
-            </div>
-          </div>
+              <div className="shrink-0 px-6 pt-2 pb-3">
+                <div className="mx-auto max-w-[720px]">{composer}</div>
+              </div>
+            </>
+          )}
+        </main>
+
+        {artifactOpen && (
+          <StudioArtifactPanel
+            projectName={activeProject.name}
+            videoPath={activeChat.videoPath}
+            youtubeUrl={activeChat.youtubeUrl ?? ""}
+            sceneThreshold={sceneThreshold}
+            tab={artifactTab}
+            scenes={activeChat.scenes}
+            scriptText={activeChat.scriptText}
+            tone={activeChat.tone ?? "cinematic"}
+            language={activeChat.language ?? "vi"}
+            targetDurationSec={activeChat.targetDurationSec ?? 90}
+            presets={presets}
+            selectedPresetId={selectedPresetId}
+            voices={voices}
+            voiceId={voiceId}
+            voiceProvider={voiceProvider}
+            voiceSpeed={voiceSpeed}
+            voiceStatus={voiceStatus}
+            narrationMs={activeChat.narration?.durationMs ?? null}
+            voiceAudioUrl={voiceAudioUrl}
+            exportSettings={activeChat.exportSettings ?? DEFAULT_EXPORT}
+            exportProgress={exportProgress}
+            exportStatus={exportStatus}
+            ffmpegReady={engine.ffmpegAvailable}
+            recommendedEncoder={engine.recommendedEncoder}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onChangeTab={setArtifactTab}
+            onClose={() => setArtifactOpen(false)}
+            onChangeVideoPath={(val) => updateActiveChat((c) => ({ ...c, videoPath: val }))}
+            onPickVideoFile={pickVideoFile}
+            onChangeYoutubeUrl={(val) => updateActiveChat((c) => ({ ...c, youtubeUrl: val }))}
+            onIngestYoutube={() => { ingestYoutube().catch(() => {}); }}
+            onChangeThreshold={setSceneThreshold}
+            onToggleScene={(idx) => {
+              pushUndoSnapshot();
+              updateActiveChat((c) => ({
+                ...c,
+                scenes: c.scenes.map((s) => (s.index === idx ? { ...s, selected: !s.selected } : s)),
+              }));
+            }}
+            onUpdateSceneSummary={(idx, summary) => {
+              updateActiveChat((c) => ({
+                ...c,
+                scenes: c.scenes.map((s) => (s.index === idx ? { ...s, summary } : s)),
+              }));
+            }}
+            onMoveScene={moveScene}
+            onAddScene={() => {
+              pushUndoSnapshot();
+              const lastEnd = activeChat.scenes.length ? activeChat.scenes[activeChat.scenes.length - 1].end_ms : 0;
+              const nextIdx = activeChat.scenes.reduce((m, s) => Math.max(m, s.index), 0) + 1;
+              updateActiveChat((c) => ({
+                ...c,
+                scenes: [
+                  ...c.scenes,
+                  { index: nextIdx, start_ms: lastEnd, end_ms: lastEnd + 8000, summary: "New custom scene", selected: true },
+                ],
+              }));
+            }}
+            onRemoveScene={(idx) => {
+              pushUndoSnapshot();
+              updateActiveChat((c) => ({ ...c, scenes: c.scenes.filter((s) => s.index !== idx) }));
+            }}
+            onDetectScenes={() => { runSceneBreakdown().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
+            onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val, narration: undefined }))}
+            onChangeTone={(val) => updateActiveChat((c) => ({ ...c, tone: val }))}
+            onChangeLanguage={(val) => updateActiveChat((c) => ({ ...c, language: val }))}
+            onChangeTargetDuration={(val) => updateActiveChat((c) => ({ ...c, targetDurationSec: val }))}
+            onChangePreset={(id) => {
+              setSelectedPresetId(id);
+              const p = presets.find((x) => x.id === id);
+              if (p) {
+                updateActiveChat((c) => ({ ...c, tone: p.tone }));
+                setVoiceSpeed(p.default_tempo);
+              }
+            }}
+            onGenerateScript={() => { generateScript().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
+            onChangeVoiceId={(id, provider) => {
+              setVoiceId(id);
+              setVoiceProvider(provider);
+            }}
+            onChangeVoiceSpeed={setVoiceSpeed}
+            onSynthesizeVoice={() => { synthesizeVoice().catch(() => {}); }}
+            onChangeExportSettings={(patch) =>
+              updateActiveChat((c) => ({
+                ...c,
+                exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), ...patch },
+              }))
+            }
+            onExportVideo={() => { exportVideo().catch((err) => { setExportProgress(null); setExportStatus(errorText(err)); }); }}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+          />
         )}
       </div>
-
-      {artifactOpen && (
-        <StudioArtifactPanel
-          projectName={activeProject.name}
-          videoPath={activeChat.videoPath}
-          youtubeUrl={activeChat.youtubeUrl ?? ""}
-          sceneThreshold={sceneThreshold}
-          tab={artifactTab}
-          scenes={activeChat.scenes}
-          scriptText={activeChat.scriptText}
-          tone={activeChat.tone ?? "cinematic"}
-          language={activeChat.language ?? "vi"}
-          targetDurationSec={activeChat.targetDurationSec ?? 90}
-          presets={presets}
-          selectedPresetId={selectedPresetId}
-          voices={voices}
-          voiceId={voiceId}
-          voiceProvider={voiceProvider}
-          voiceSpeed={voiceSpeed}
-          voiceStatus={voiceStatus}
-          narrationMs={activeChat.narration?.durationMs ?? null}
-          voiceAudioUrl={voiceAudioUrl}
-          exportSettings={activeChat.exportSettings ?? DEFAULT_EXPORT}
-          exportProgress={exportProgress}
-          exportStatus={exportStatus}
-          ffmpegReady={engine.ffmpegAvailable}
-          recommendedEncoder={engine.recommendedEncoder}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onChangeTab={setArtifactTab}
-          onClose={() => setArtifactOpen(false)}
-          onChangeVideoPath={(val) => updateActiveChat((c) => ({ ...c, videoPath: val }))}
-          onPickVideoFile={pickVideoFile}
-          onChangeYoutubeUrl={(val) => updateActiveChat((c) => ({ ...c, youtubeUrl: val }))}
-          onIngestYoutube={() => { ingestYoutube().catch(() => {}); }}
-          onChangeThreshold={setSceneThreshold}
-          onToggleScene={(idx) => {
-            pushUndoSnapshot();
-            updateActiveChat((c) => ({
-              ...c,
-              scenes: c.scenes.map((s) => (s.index === idx ? { ...s, selected: !s.selected } : s)),
-            }));
-          }}
-          onUpdateSceneSummary={(idx, summary) => {
-            updateActiveChat((c) => ({
-              ...c,
-              scenes: c.scenes.map((s) => (s.index === idx ? { ...s, summary } : s)),
-            }));
-          }}
-          onMoveScene={moveScene}
-          onAddScene={() => {
-            pushUndoSnapshot();
-            const lastEnd = activeChat.scenes.length ? activeChat.scenes[activeChat.scenes.length - 1].end_ms : 0;
-            const nextIdx = activeChat.scenes.reduce((m, s) => Math.max(m, s.index), 0) + 1;
-            updateActiveChat((c) => ({
-              ...c,
-              scenes: [
-                ...c.scenes,
-                { index: nextIdx, start_ms: lastEnd, end_ms: lastEnd + 8000, summary: "New custom scene", selected: true },
-              ],
-            }));
-          }}
-          onRemoveScene={(idx) => {
-            pushUndoSnapshot();
-            updateActiveChat((c) => ({ ...c, scenes: c.scenes.filter((s) => s.index !== idx) }));
-          }}
-          onDetectScenes={() => { runSceneBreakdown().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
-          onChangeScript={(val) => updateActiveChat((c) => ({ ...c, scriptText: val, narration: undefined }))}
-          onChangeTone={(val) => updateActiveChat((c) => ({ ...c, tone: val }))}
-          onChangeLanguage={(val) => updateActiveChat((c) => ({ ...c, language: val }))}
-          onChangeTargetDuration={(val) => updateActiveChat((c) => ({ ...c, targetDurationSec: val }))}
-          onChangePreset={(id) => {
-            setSelectedPresetId(id);
-            const p = presets.find((x) => x.id === id);
-            if (p) {
-              updateActiveChat((c) => ({ ...c, tone: p.tone }));
-              setVoiceSpeed(p.default_tempo);
-            }
-          }}
-          onGenerateScript={() => { generateScript().then(() => setOfflineBanner(null), (err) => setOfflineBanner(errorText(err))); }}
-          onChangeVoiceId={(id, provider) => {
-            setVoiceId(id);
-            setVoiceProvider(provider);
-          }}
-          onChangeVoiceSpeed={setVoiceSpeed}
-          onSynthesizeVoice={() => { synthesizeVoice().catch(() => {}); }}
-          onChangeExportSettings={(patch) =>
-            updateActiveChat((c) => ({
-              ...c,
-              exportSettings: { ...(c.exportSettings ?? DEFAULT_EXPORT), ...patch },
-            }))
-          }
-          onExportVideo={() => { exportVideo().catch((err) => { setExportProgress(null); setExportStatus(errorText(err)); }); }}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-        />
-      )}
     </div>
   );
 }

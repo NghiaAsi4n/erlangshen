@@ -1,20 +1,23 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
-  --bg-main: #1b1a18;
-  --bg-sidebar: #141413;
-  --bg-surface: #242320;
-  --bg-surface-hover: #2d2c28;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #ecebe6;
-  --text-secondary: #9c9a92;
-  --accent: #d99b52;
+@theme {
+  --color-canvas: #fefefe;
+  --color-rail: #fafafa;
+  --color-hover: #f0f0ee;
+  --color-active: #e1e1df;
+  --color-line: #e6e6e3;
+  --color-ink: #1f1f1e;
+  --color-muted: #5f5e5a;
+  --color-faint: #73726c;
+  --color-link: #2a5db0;
+  --color-danger: #b3261e;
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Not Georgia: it lacks some Vietnamese letters and draws their accents detached */
+  --font-serif: Cambria, "Palatino Linotype", "Times New Roman", serif;
 }
 
-* {
-  box-sizing: border-box;
+:root {
+  color-scheme: light;
 }
 
 html,
@@ -22,15 +25,31 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: var(--bg-main);
-  color: var(--text-primary);
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 1px;
+}
+
+/* These sit in a box that shows the focus itself */
+textarea:focus-visible,
+aside nav input:focus-visible {
+  outline: none;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -38,10 +57,10 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.16);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.28);
 }

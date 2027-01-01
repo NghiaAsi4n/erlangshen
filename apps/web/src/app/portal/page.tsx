@@ -17,12 +17,14 @@ import { Check, Cpu, CreditCard, LogOut, Minus, Monitor, Settings, Shield } from
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getAccessToken, updateStoredUser } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
+import { useVbeeReady } from "@/lib/useVbeeReady";
 
 type TabId = "overview" | "devices" | "orders" | "sessions" | "settings";
 
 export default function PortalPage() {
   const router = useRouter();
   const { lang, setLang, t } = useLang();
+  const vbeeReady = useVbeeReady();
   const locale = lang === "vi" ? "vi-VN" : "en-US";
   const [tab, setTab] = useState<TabId>("overview");
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -201,7 +203,7 @@ export default function PortalPage() {
               </div>
               <div className="grid gap-3 text-xs sm:grid-cols-2 md:grid-cols-4">
                 {[
-                  { label: "Vbee Voiceover", ok: ent.vbeeVoiceover },
+                  { label: vbeeReady ? "Vbee Voiceover" : t("Vbee (sắp có)", "Vbee (coming soon)"), ok: ent.vbeeVoiceover && vbeeReady },
                   { label: "Timeline Editing", ok: ent.timelineEdit },
                   { label: "YouTube Ingest", ok: ent.youtubeIngest },
                   { label: `Export ${ent.maxExportResolution.toUpperCase()}`, ok: ent.mp4Export },

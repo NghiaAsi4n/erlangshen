@@ -81,10 +81,8 @@ const REFRESH_STORAGE_KEY = "erlangshen_desktop_refresh_token";
 const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
 const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
 
+/** Used until the server answers. It adds Vbee voices when it has credentials for them. */
 const DEFAULT_VOICES: VoiceOption[] = [
-  { id: "hn_male_phuthang_news_48k-fhg", name: "Vbee — Phú Thăng (Hà Nội · Nam)", lang: "vi", provider: "vbee" },
-  { id: "sg_female_thaotrinh_dialog_48k-fhg", name: "Vbee — Thảo Trinh (Sài Gòn · Nữ)", lang: "vi", provider: "vbee" },
-  { id: "hn_female_maiphuong_vdts_48k-fhg", name: "Vbee — Mai Phương (Kể chuyện)", lang: "vi", provider: "vbee" },
   { id: "vi-VN-NamMinhNeural", name: "Edge-TTS — Nam Minh (Tiếng Việt · Nam)", lang: "vi", provider: "edge-tts" },
   { id: "vi-VN-HoaiMyNeural", name: "Edge-TTS — Hoài My (Tiếng Việt · Nữ)", lang: "vi", provider: "edge-tts" },
   { id: "en-US-ChristopherNeural", name: "Edge-TTS — Christopher (Cinematic EN)", lang: "en", provider: "edge-tts" },

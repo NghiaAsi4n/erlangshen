@@ -19,8 +19,17 @@ def test_public_catalog_routes():
     assert h["service"] == "ai-gateway-service"
     assert "edge_tts" in h["providers_configured"]
     assert len(client.get("/ai/presets").json()["items"]) >= 4
-    providers = {v["provider"] for v in client.get("/ai/voices").json()["items"]}
-    assert providers == {"vbee", "edge-tts"}
+
+
+def test_vbee_voices_are_listed_only_with_credentials(monkeypatch):
+    def providers():
+        return {v["provider"] for v in client.get("/ai/voices").json()["items"]}
+
+    assert providers() == {"edge-tts"}
+    monkeypatch.setenv("VBEE_APP_ID", "app")
+    assert providers() == {"edge-tts"}
+    monkeypatch.setenv("VBEE_API_TOKEN", "token")
+    assert providers() == {"vbee", "edge-tts"}
 
 
 def test_dev_mode_without_keys_is_labelled_as_mock_and_free(ledger):

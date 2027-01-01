@@ -306,6 +306,10 @@ def _parse_narrations(text: str, scenes: list[SceneInput]) -> dict[int, str]:
     return narrations
 
 
+def _vbee_configured() -> bool:
+    return _configured("VBEE_APP_ID") and _configured("VBEE_API_TOKEN")
+
+
 def _vbee(text: str, voice_id: str, speed: float) -> bytes:
     data = _provider_post(
         "https://vbee.vn/api/v1/tts",
@@ -364,7 +368,7 @@ def health():
         "providers_configured": {
             "gemini": _configured("GEMINI_API_KEY"),
             "openai": _configured("OPENAI_API_KEY"),
-            "vbee": _configured("VBEE_API_TOKEN") and _configured("VBEE_APP_ID"),
+            "vbee": _vbee_configured(),
             "edge_tts": _has_module("edge_tts"),
         },
         "time": time.time(),
@@ -428,7 +432,7 @@ def synthesize_voice(
 ):
     if req.provider == "vbee":
         _check_entitlement(user_id, "vbeeVoiceover")
-        if not (_configured("VBEE_APP_ID") and _configured("VBEE_API_TOKEN")):
+        if not _vbee_configured():
             raise HTTPException(status_code=503, detail="Vbee is not configured. Choose an Edge-TTS voice instead.")
     words = len(req.text.split())
     credits = max(2, words // 20)
@@ -451,15 +455,19 @@ def synthesize_voice(
     }
 
 
+VBEE_VOICES = [
+    {"id": "hn_male_phuthang_news_48k-fhg", "name": "Vbee — Phú Thăng (Hà Nội · Nam)", "lang": "vi", "provider": "vbee"},
+    {"id": "sg_female_thaotrinh_dialog_48k-fhg", "name": "Vbee — Thảo Trinh (Sài Gòn · Nữ)", "lang": "vi", "provider": "vbee"},
+    {"id": "hn_female_maiphuong_vdts_48k-fhg", "name": "Vbee — Mai Phương (Kể chuyện)", "lang": "vi", "provider": "vbee"},
+]
+EDGE_TTS_VOICES = [
+    {"id": "vi-VN-NamMinhNeural", "name": "Edge-TTS — Nam Minh (Tiếng Việt · Nam)", "lang": "vi", "provider": "edge-tts"},
+    {"id": "vi-VN-HoaiMyNeural", "name": "Edge-TTS — Hoài My (Tiếng Việt · Nữ)", "lang": "vi", "provider": "edge-tts"},
+    {"id": "en-US-ChristopherNeural", "name": "Edge-TTS — Christopher (Cinematic EN)", "lang": "en", "provider": "edge-tts"},
+]
+
+
 @app.get("/ai/voices")
 def list_voices():
-    return {
-        "items": [
-            {"id": "hn_male_phuthang_news_48k-fhg", "name": "Vbee — Phú Thăng (Hà Nội · Nam)", "lang": "vi", "provider": "vbee"},
-            {"id": "sg_female_thaotrinh_dialog_48k-fhg", "name": "Vbee — Thảo Trinh (Sài Gòn · Nữ)", "lang": "vi", "provider": "vbee"},
-            {"id": "hn_female_maiphuong_vdts_48k-fhg", "name": "Vbee — Mai Phương (Kể chuyện)", "lang": "vi", "provider": "vbee"},
-            {"id": "vi-VN-NamMinhNeural", "name": "Edge-TTS — Nam Minh (Tiếng Việt · Nam)", "lang": "vi", "provider": "edge-tts"},
-            {"id": "vi-VN-HoaiMyNeural", "name": "Edge-TTS — Hoài My (Tiếng Việt · Nữ)", "lang": "vi", "provider": "edge-tts"},
-            {"id": "en-US-ChristopherNeural", "name": "Edge-TTS — Christopher (Cinematic EN)", "lang": "en", "provider": "edge-tts"},
-        ]
-    }
+    """Only voices that can be used now."""
+    return {"items": [*(VBEE_VOICES if _vbee_configured() else []), *EDGE_TTS_VOICES]}

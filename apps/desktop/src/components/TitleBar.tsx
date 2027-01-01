@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Clapperboard,
   Copy,
   Download,
   FolderPlus,
   Menu as MenuIcon,
-  MessagesSquare,
   Minus,
   PanelLeft,
   PanelRight,
@@ -97,11 +95,6 @@ export function TitleBar({
   onImport,
   onExport,
 }: TitleBarProps) {
-  const segment = (active: boolean) =>
-    `flex h-7 w-9 items-center justify-center rounded-lg ${
-      active ? "border border-line bg-canvas text-ink shadow-sm" : "text-muted hover:text-ink"
-    }`;
-
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center select-none">
       <div
@@ -128,14 +121,6 @@ export function TitleBar({
         <button type="button" title="Phiên sau" aria-label="Phiên sau" disabled={!canGoForward} onClick={onForward} className={ICON_BUTTON}>
           <ArrowRight className="h-4 w-4" />
         </button>
-        <div className="ml-1 flex rounded-[10px] bg-active/70 p-px">
-          <button type="button" title="Trò chuyện" aria-label="Trò chuyện" aria-pressed={!studioOpen} onClick={() => onSetStudioOpen(false)} className={segment(!studioOpen)}>
-            <MessagesSquare className="h-4 w-4" />
-          </button>
-          <button type="button" title="Studio dựng phim" aria-label="Studio dựng phim" aria-pressed={studioOpen} onClick={() => onSetStudioOpen(true)} className={segment(studioOpen)}>
-            <Clapperboard className="h-4 w-4" />
-          </button>
-        </div>
       </div>
 
       <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-4 text-[13.5px] text-muted">

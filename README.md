@@ -23,15 +23,14 @@ flowchart TD
     end
 
     subgraph Microservices["Backend Microservices"]
-        Auth["auth-service (:8081)\nJWT · PIN OTP · Sessions · Desktop Flow"]
+        Auth["auth-service (:8081)\nJWT · Google Sign-In · Sessions · Desktop Flow"]
         License["license-service (:8082)\nPlans · HWID Devices · AI Quota"]
         Catalog["catalog-service (:8083)\nSystem Config · Releases · Feedback"]
         AI["ai-gateway-service (:8084)\nLLM Scripting · Vbee / Edge-TTS"]
     end
 
-    subgraph Storage["Data & Email"]
+    subgraph Storage["Data"]
         PG[("PostgreSQL 16\nauth_db · license_db · catalog_db\none login per service")]
-        Mail["SMTP server\nMailpit in Docker Compose"]
     end
 
     Web -->|"HTTPS /api/v1/*"| GW
@@ -45,7 +44,6 @@ flowchart TD
     GW --> AI
 
     Auth --> PG
-    Auth -->|"PIN emails"| Mail
     License --> PG
     Catalog --> PG
     AI -->|"Quota charge / refund"| License
@@ -63,7 +61,7 @@ erlang-shen/
 │   └── local-engine/            # Python 3.12 FastAPI + CLI local video ingestion, scene detection & FFmpeg export
 ├── services/
 │   ├── api-gateway/             # Domain reverse proxy, JWT verification, CORS & admin overview aggregator
-│   ├── auth-service/            # Identity, 2-step PIN registration, password reset, sessions & desktop pairing
+│   ├── auth-service/            # Identity, Google sign-in, sessions & desktop pairing
 │   ├── license-service/         # Subscription tiers (Plus/Pro/Ultra), HWID workstation licensing & AI quota
 │   ├── catalog-service/         # Public system metadata, release artifacts, locale detection & feedback
 │   └── ai-gateway-service/      # Python FastAPI gateway for LLM script generation & Vbee/Edge-TTS synthesis
@@ -74,8 +72,8 @@ erlang-shen/
 ├── scripts/
 │   ├── start-backend.ps1        # Launch all microservices + local engine in one command (Windows)
 │   ├── verify-e2e.ps1           # End-to-end live integration test suite across all 6 backend processes
-│   └── verify_persistence.py    # Signs up by email on the Compose stack and checks that data survives new containers
-└── docker-compose.yml           # Full container stack (PostgreSQL, Mailpit, 5 microservices)
+│   └── verify_persistence.py    # Checks that data on the Compose stack survives new containers
+└── docker-compose.yml           # Full container stack (PostgreSQL, 5 microservices)
 ```
 
 ---
@@ -120,10 +118,10 @@ Key environment variables:
 
 | Variable | Description |
 | :--- | :--- |
-| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode returns PINs in API responses, seeds public accounts and labels scripts written without an AI key as `offline-mock`. |
+| `NODE_ENV` | Anything other than `development` / `test` is treated as production, including unset. Development mode seeds public accounts and labels scripts written without an AI key as `offline-mock`. |
 | `JWT_SECRET` | **Required in production** (min 32 characters, not the dev default). Verified by every Node service. |
 | `INTERNAL_SERVICE_SECRET` | **Required in production** (same rules). Authenticates `/internal/*` routes and the user id the gateway passes to `ai-gateway-service`. |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on an empty store outside development. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First admin, created on an empty store outside development. Without a password, this admin signs in with the Google account of that address. |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed by the gateway. Defaults to the local web and desktop apps. |
 | `TRUST_PROXY` | Set to `true` behind a reverse proxy that appends `X-Forwarded-For`; otherwise all clients share one rate limit. |
 | `HOST` | Interface a Node service listens on (default `127.0.0.1`). |
@@ -131,13 +129,21 @@ Key environment variables:
 | `POSTGRES_PASSWORD`, `AUTH_DB_PASSWORD`, `LICENSE_DB_PASSWORD`, `CATALOG_DB_PASSWORD` | **Required by Docker Compose.** The database owner and the login of each service, which can only reach its own schema. |
 | `DATABASE_URL` | PostgreSQL connection string of a service. **Required outside development.** Without it, development uses an embedded PostgreSQL (PGlite). |
 | `DEV_DATA_DIR` | Folder where the embedded PostgreSQL keeps its data; in memory when unset. |
-| `SMTP_URL` / `MAIL_FROM` | Mail server and sender for PIN emails. Compose defaults to Mailpit. Outside development, sign-up and password reset answer 503 when mail cannot be sent. |
+| `GOOGLE_CLIENT_ID` | OAuth client id for Google sign-in, see [below](#google-sign-in). While it is empty, only the first admin and the dev accounts can sign in. |
 | `VIETQR_ACCOUNT_NO`, `VIETQR_BANK_BIN`, `VIETQR_BANK_NAME`, `VIETQR_ACCOUNT_NAME` | Bank account shown at checkout. Outside development, checkout answers 503 while the account number is empty. |
-| `GATEWAY_PORT` / `POSTGRES_PORT` / `MAILPIT_PORT` | Host ports used by Compose (default `8080` / `15432` / `18025`). |
+| `GATEWAY_PORT` / `POSTGRES_PORT` | Host ports used by Compose (default `8080` / `15432`). |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`; Gemini is tried first. Outside development, script generation answers 503 without one. A failed request is refunded. |
 | `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `gpt-4o-mini`). |
 | `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials. Edge-TTS voices need no key. |
+
+### Google sign-in
+
+People sign in, and sign up, with Google. The browser gets an ID token from Google's button and `auth-service` checks its signature, audience, issuer and expiry against Google's public keys, so no client secret is involved.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), configure the consent screen, then create an **OAuth client ID** of type **Web application**.
+2. Under **Authorized JavaScript origins** add `http://localhost` and `http://localhost:3000`, plus the public address of the web app when it is deployed.
+3. Put the client id in `.env` as `GOOGLE_CLIENT_ID` and restart the backend.
 
 ---
 
@@ -164,10 +170,10 @@ pip install -r apps/local-engine/requirements.txt
 
 ```bash
 docker compose up -d --build --wait
-python scripts/verify_persistence.py   # optional: signs up, recreates every container, signs in again
+python scripts/verify_persistence.py   # optional, needs ADMIN_EMAIL and ADMIN_PASSWORD
 ```
 
-Emails are caught by Mailpit: read sign-up PINs at `http://127.0.0.1:18025`. `infra/postgres/init.sql` only runs on an empty volume, so a `pgdata` volume created by an earlier version has to be recreated first.
+`infra/postgres/init.sql` only runs on an empty volume, so a `pgdata` volume created by an earlier version has to be recreated first.
 
 **Option B — Local Host (Windows PowerShell):**
 
@@ -175,7 +181,7 @@ Emails are caught by Mailpit: read sign-up PINs at `http://127.0.0.1:18025`. `in
 .\scripts\start-backend.ps1
 ```
 
-This runs in development mode and keeps its data in `.data/postgres`.
+This runs in development mode and keeps its data in `.data/postgres`. Keys are read from `.env` when it exists.
 
 ### 3. Start Web Application
 
@@ -247,7 +253,7 @@ npm run build:web
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
-Run the live end-to-end integration suite (spawns all 5 microservices + local engine and verifies gateway health, 2-step PIN registration, plan upgrade, desktop pairing, HWID registration, cross-service AI quota deduction, and admin overview aggregation):
+Run the live end-to-end integration suite (spawns all 5 microservices + local engine and verifies gateway health, sign-in, plan upgrade, desktop pairing, HWID registration, cross-service AI quota deduction, and admin overview aggregation):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-e2e.ps1
@@ -274,7 +280,7 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 ## Production Deployment Checklist
 
 1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and the four database passwords, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
-2. Set `NODE_ENV=production` so `dev_pin` is omitted from registration and password recovery responses, and set `SMTP_URL` / `MAIL_FROM` to a real email provider: Mailpit delivers to nobody.
+2. Set `NODE_ENV=production` so the public dev accounts are refused, and set `GOOGLE_CLIENT_ID` with the public web address as an authorized origin.
 3. Terminate TLS (HTTPS) at your edge proxy / load balancer (Cloudflare, Nginx, or Caddy) in front of `api-gateway` (`:8080`) and `web` (`:3000`).
 4. Configure `GEMINI_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
 5. Sign Tauri v2 desktop release binaries with a minisign keypair and publish artifacts + SHA-256 checksums via `/api/v1/admin/releases`.

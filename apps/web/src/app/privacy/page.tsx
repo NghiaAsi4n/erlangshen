@@ -10,7 +10,7 @@ const SECTIONS = [
   },
   {
     title: "02. Xác thực & Bảo mật tài khoản",
-    body: "Mật khẩu được băm bằng bcrypt. Quy trình đăng ký và đặt lại mật khẩu sử dụng mã PIN 6 chữ số có thời hạn (TTL). Desktop Pairing sử dụng luồng một lần desktop_flow kèm poll_token; mã truy cập JWT có thể bị thu hồi tức thì qua Portal → Sessions.",
+    body: "Bạn đăng nhập bằng Google: chúng tôi chỉ nhận mã định danh, email và tên hiển thị của tài khoản, không bao giờ nhận mật khẩu Google của bạn. Desktop Pairing sử dụng luồng một lần desktop_flow kèm poll_token; mã truy cập JWT có thể bị thu hồi tức thì qua Portal → Sessions.",
   },
   {
     title: "03. Dữ liệu gửi qua AI Gateway",

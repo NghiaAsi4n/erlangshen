@@ -118,9 +118,10 @@ jobs:
         with: { persist-credentials: false }
       - name: Generate throwaway secrets
         run: |
-          for name in POSTGRES_PASSWORD AUTH_DB_PASSWORD LICENSE_DB_PASSWORD CATALOG_DB_PASSWORD JWT_SECRET INTERNAL_SERVICE_SECRET; do
+          for name in POSTGRES_PASSWORD AUTH_DB_PASSWORD LICENSE_DB_PASSWORD CATALOG_DB_PASSWORD JWT_SECRET INTERNAL_SERVICE_SECRET ADMIN_PASSWORD; do
             echo "$name=$(openssl rand -hex 32)" >> .env
           done
+          echo "ADMIN_EMAIL=admin@example.com" >> .env
       - run: docker compose build
       - name: Start the stack in production mode
         run: docker compose up -d
@@ -150,7 +151,7 @@ jobs:
         run: python3 scripts/verify_persistence.py
       - name: Scan images for critical vulnerabilities
         run: |
-          for image in $(docker compose config --images | grep -vE '^(postgres|axllent/mailpit):'); do
+          for image in $(docker compose config --images | grep -vE '^postgres:'); do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
               image --scanners vuln --severity CRITICAL --ignore-unfixed --no-progress --format json "$image" > report.json
             jq -r --arg image "$image" '.Results[]? | .Target as $target | .Vulnerabilities[]?

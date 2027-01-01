@@ -3,9 +3,9 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { isDevMode, RateLimiter, requireSecret, safeEqual } from "@erlangshen/contracts/server";
-import { createPinMailer, type SendPin } from "./mailer.js";
-import { AuthStore, ConflictError, sanitizeWorkspaceMode, type PinPurpose } from "./store.js";
+import { RateLimiter, requireSecret, safeEqual } from "@erlangshen/contracts/server";
+import { createGoogleVerifier, GoogleUnavailableError, type VerifyGoogle } from "./google.js";
+import { AuthStore, ConflictError, sanitizeWorkspaceMode } from "./store.js";
 import type { AuthTokens, UserProfile } from "@erlangshen/contracts";
 
 const JWT_SECRET = requireSecret("JWT_SECRET");
@@ -34,42 +34,27 @@ export function verifyAccessToken(token: string): JwtPayload | null {
   }
 }
 
-export function createAuthApp(store: AuthStore, sendPin: SendPin | null = createPinMailer()) {
+export function createAuthApp(
+  store: AuthStore,
+  googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null,
+  verifyGoogle: VerifyGoogle | null = googleClientId ? createGoogleVerifier(googleClientId) : null,
+) {
   const app = new Hono();
   app.onError((err, c) => {
     if (err instanceof ConflictError) return c.json({ error: err.message, code: "CONFLICT" }, 409);
+    if (err instanceof GoogleUnavailableError) {
+      console.error(`[auth-service] ${err.message}`);
+      return c.json({ error: "Google sign-in is unavailable, try again later", code: "GOOGLE_UNAVAILABLE" }, 503);
+    }
     console.error("[auth-service] request failed:", err);
     return c.json({ error: "Internal error", code: "INTERNAL" }, 500);
   });
   const loginFailures = new RateLimiter(10, QUARTER_HOUR);
-  const pinIssues = new RateLimiter(5, QUARTER_HOUR);
-  const passwordChecks = new RateLimiter(10, QUARTER_HOUR);
 
   const tooMany = (c: Context) => {
     c.header("Retry-After", "900");
     return c.json({ error: "Too many attempts, try again later", code: "RATE_LIMITED" }, 429);
   };
-  const canIssuePin = (purpose: string, email: string) => pinIssues.hit(`${purpose}:${email.trim().toLowerCase()}`);
-  /** The PIN is only ever returned to the caller when explicitly running in dev mode. */
-  const devPin = (code: string) => (isDevMode() ? { dev_pin: code } : {});
-  const cannotDeliver = () => !sendPin && !isDevMode();
-  const mailDown = (c: Context) =>
-    c.json({ error: "Email could not be sent, try again later", code: "EMAIL_UNAVAILABLE" }, 503);
-
-  /** Creates and emails a PIN. Returns null, leaving no challenge behind, if the email was not accepted. */
-  async function issuePin(purpose: PinPurpose, email: string, payload?: Record<string, unknown>) {
-    if (cannotDeliver()) return null;
-    const code = await store.createPin(purpose, email, payload);
-    try {
-      await sendPin?.(email, purpose, code);
-    } catch (err) {
-      console.error(`[auth-service] could not send ${purpose} email:`, (err as Error).message);
-      await store.deletePin(purpose, email);
-      return null;
-    }
-    return code;
-  }
-
   async function getAuthUser(c: { req: { header: (name: string) => string | undefined } }) {
     const authHeader = c.req.header("authorization") ?? "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -134,90 +119,30 @@ export function createAuthApp(store: AuthStore, sendPin: SendPin | null = create
     return c.json({ active });
   });
 
-  // Register 2-step with PIN
-  const registerInitSchema = z.object({
-    email: z.string().email(),
-    password: z.string().min(8),
-    preferred_lang: z.enum(["en", "vi"]).optional(),
-    preferred_theme: z.enum(["light", "dark"]).optional(),
-  });
+  /** What the sign-in page needs. The client id is public. */
+  app.get("/auth/config", (c) => c.json({ google_client_id: verifyGoogle ? googleClientId : null }));
 
-  app.post("/auth/register/init", async (c) => {
-    const body = registerInitSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid registration payload", code: "INVALID_INPUT" }, 400);
-    if (await store.findByEmail(body.data.email)) {
-      return c.json({ error: "Email is already registered", code: "EMAIL_EXISTS" }, 409);
-    }
-    if (!canIssuePin("register", body.data.email)) return tooMany(c);
-    const pin = await issuePin("register", body.data.email, {
-      password_hash: bcrypt.hashSync(body.data.password, 10),
-      preferred_lang: body.data.preferred_lang ?? "vi",
-      preferred_theme: body.data.preferred_theme ?? "dark",
-    });
-    if (!pin) return mailDown(c);
-    return c.json({
-      message: "Verification PIN issued",
-      email: body.data.email.trim().toLowerCase(),
-      expires_in_sec: 600,
-      ...devPin(pin),
-    });
-  });
-
-  app.post("/auth/register/verify", async (c) => {
+  app.post("/auth/google", async (c) => {
     const body = z
-      .object({ email: z.string().email(), pin: z.string().length(6) })
+      .object({ credential: z.string().min(1).max(8192), preferred_lang: z.enum(["en", "vi"]).optional() })
       .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid verification input", code: "INVALID_INPUT" }, 400);
-    const challenge = await store.checkPin("register", body.data.email, body.data.pin);
-    if (!challenge) {
-      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
+    if (!body.success) return c.json({ error: "Missing Google credential", code: "INVALID_INPUT" }, 400);
+    if (!verifyGoogle) {
+      return c.json({ error: "Google sign-in is not configured", code: "GOOGLE_NOT_CONFIGURED" }, 503);
     }
-    const payload = challenge.payload as {
-      password_hash: string;
-      preferred_lang: "en" | "vi";
-      preferred_theme: "light" | "dark";
-    };
-    if (await store.findByEmail(challenge.email)) {
-      await store.deletePin("register", challenge.email);
-      return c.json({ error: "Email is already registered", code: "EMAIL_EXISTS" }, 409);
-    }
-    const user = await store.createUser({
-      email: challenge.email,
-      password_hash: payload.password_hash,
-      preferred_lang: payload.preferred_lang,
-      preferred_theme: payload.preferred_theme,
-    });
-    await store.deletePin("register", challenge.email);
+    const google = await verifyGoogle(body.data.credential);
+    if (!google) return c.json({ error: "Google sign-in was rejected", code: "INVALID_GOOGLE_TOKEN" }, 401);
+    const user = await store.signInWithGoogle(google, body.data.preferred_lang);
     const issued = await issueSessionTokens(
       user.id,
       "Web Browser",
       c.req.header("user-agent") ?? "unknown",
       c.req.header("x-forwarded-for") ?? "127.0.0.1",
     );
-    return c.json({ ...issued.tokens, user: issued.user }, 201);
+    return c.json({ ...issued.tokens, user: issued.user });
   });
 
-  app.post("/auth/pin/resend", async (c) => {
-    const body = z
-      .object({
-        email: z.string().email(),
-        purpose: z.enum(["register", "forgot_password"]).default("register"),
-      })
-      .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid request", code: "INVALID_INPUT" }, 400);
-    const existing = await store.getPin(body.data.purpose, body.data.email);
-    if (!existing) return c.json({ error: "No pending challenge found", code: "NOT_FOUND" }, 404);
-    if (!canIssuePin(body.data.purpose, body.data.email)) return tooMany(c);
-    const renewed = await issuePin(body.data.purpose, body.data.email, existing.payload);
-    if (!renewed) return mailDown(c);
-    return c.json({
-      message: "PIN resent",
-      expires_in_sec: 600,
-      ...devPin(renewed),
-    });
-  });
-
-  // Login / Logout / Refresh / Me
+  /** For the first admin and the dev accounts; everyone else signs in with Google. */
   app.post("/auth/login", async (c) => {
     const body = z
       .object({ email: z.string().email(), password: z.string().min(1) })
@@ -276,53 +201,6 @@ export function createAuthApp(store: AuthStore, sendPin: SendPin | null = create
     return c.json({ user: store.toPublicUser(ctx.user) });
   });
 
-  // Forgot password
-  app.post("/auth/forgot-password/init", async (c) => {
-    const body = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
-    // Counted before the lookup so the limit behaves the same for unknown emails
-    if (!canIssuePin("forgot_password", body.data.email)) return tooMany(c);
-    // Also before the lookup: a mail outage must not reveal which accounts exist
-    if (cannotDeliver()) return mailDown(c);
-    const user = await store.findByEmail(body.data.email);
-    if (!user) return c.json({ message: "If account exists, recovery PIN sent" });
-    const pin = await issuePin("forgot_password", user.email);
-    return c.json({
-      message: "If account exists, recovery PIN sent",
-      ...(pin ? devPin(pin) : {}),
-    });
-  });
-
-  app.post("/auth/forgot-password/verify-pin", async (c) => {
-    const body = z
-      .object({ email: z.string().email(), pin: z.string().length(6) })
-      .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    const challenge = await store.checkPin("forgot_password", body.data.email, body.data.pin);
-    if (!challenge) {
-      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
-    }
-    await store.markPinVerified(challenge.purpose, challenge.email);
-    return c.json({ verified: true });
-  });
-
-  app.post("/auth/forgot-password/reset", async (c) => {
-    const body = z
-      .object({ email: z.string().email(), pin: z.string().length(6), new_password: z.string().min(8) })
-      .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    const challenge = await store.checkPin("forgot_password", body.data.email, body.data.pin);
-    if (!challenge) {
-      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
-    }
-    const user = await store.findByEmail(body.data.email);
-    if (!user) return c.json({ error: "User not found", code: "NOT_FOUND" }, 404);
-    await store.updateUser(user.id, { password_hash: bcrypt.hashSync(body.data.new_password, 10) });
-    await store.deletePin("forgot_password", user.email);
-    await store.revokeAllUserSessions(user.id);
-    return c.json({ ok: true });
-  });
-
   // Account setup, username & preferences
   app.post("/auth/setup", async (c) => {
     const ctx = await getAuthUser(c);
@@ -359,13 +237,9 @@ export function createAuthApp(store: AuthStore, sendPin: SendPin | null = create
     const ctx = await getAuthUser(c);
     if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
     const body = z
-      .object({ user_name: z.string().min(3).max(32), password: z.string().min(1) })
+      .object({ user_name: z.string().min(3).max(32) })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    if (!passwordChecks.hit(ctx.user.id)) return tooMany(c);
-    if (!bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
-      return c.json({ error: "Incorrect password", code: "INVALID_PASSWORD" }, 403);
-    }
     if (await store.isUsernameTaken(body.data.user_name, ctx.user.id)) {
       return c.json({ error: "Username taken", code: "USERNAME_TAKEN" }, 409);
     }
@@ -385,97 +259,6 @@ export function createAuthApp(store: AuthStore, sendPin: SendPin | null = create
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid preferences", code: "INVALID_INPUT" }, 400);
     const updated = (await store.updateUser(ctx.user.id, body.data))!;
-    return c.json({ user: store.toPublicUser(updated) });
-  });
-
-  // 5-step email change flow
-  app.post("/auth/email/change-start", async (c) => {
-    const ctx = await getAuthUser(c);
-    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    const body = z.object({ password: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
-    if (!passwordChecks.hit(ctx.user.id)) return tooMany(c);
-    if (!body.success || !bcrypt.compareSync(body.data.password, ctx.user.password_hash)) {
-      return c.json({ error: "Password verification failed", code: "INVALID_PASSWORD" }, 403);
-    }
-    if (!canIssuePin("change_email_current", ctx.user.email)) return tooMany(c);
-    const pin = await issuePin("change_email_current", ctx.user.email);
-    if (!pin) return mailDown(c);
-    return c.json({
-      message: "Current email PIN sent",
-      ...devPin(pin),
-    });
-  });
-
-  app.post("/auth/email/change-authorize", async (c) => {
-    const ctx = await getAuthUser(c);
-    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    const body = z.object({ pin: z.string().length(6) }).safeParse(await c.req.json().catch(() => null));
-    const challenge = body.success ? await store.checkPin("change_email_current", ctx.user.email, body.data.pin) : undefined;
-    if (!challenge) {
-      return c.json({ error: "Invalid PIN", code: "INVALID_PIN" }, 400);
-    }
-    await store.markPinVerified(challenge.purpose, challenge.email);
-    return c.json({ authorized: true });
-  });
-
-  app.post("/auth/email/change-init", async (c) => {
-    const ctx = await getAuthUser(c);
-    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    const current = await store.getPin("change_email_current", ctx.user.email);
-    if (!current?.verified) return c.json({ error: "Current email not authorized", code: "NOT_AUTHORIZED" }, 403);
-    const body = z.object({ new_email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
-    if (await store.findByEmail(body.data.new_email)) {
-      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
-    }
-    if (!canIssuePin("change_email_new", ctx.user.email)) return tooMany(c);
-    const pin = await issuePin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
-    if (!pin) return mailDown(c);
-    return c.json({
-      message: "New email PIN sent",
-      ...devPin(pin),
-    });
-  });
-
-  app.post("/auth/email/change-resend-new", async (c) => {
-    const ctx = await getAuthUser(c);
-    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    const current = await store.getPin("change_email_current", ctx.user.email);
-    if (!current?.verified) return c.json({ error: "Current email not authorized", code: "NOT_AUTHORIZED" }, 403);
-    const body = z.object({ new_email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid email", code: "INVALID_INPUT" }, 400);
-    if (await store.findByEmail(body.data.new_email)) {
-      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
-    }
-    if (!canIssuePin("change_email_new", ctx.user.email)) return tooMany(c);
-    const pin = await issuePin("change_email_new", body.data.new_email, { user_id: ctx.user.id });
-    if (!pin) return mailDown(c);
-    return c.json({
-      message: "New email PIN resent",
-      ...devPin(pin),
-    });
-  });
-
-  app.post("/auth/email/change-verify", async (c) => {
-    const ctx = await getAuthUser(c);
-    if (!ctx) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
-    const body = z
-      .object({ new_email: z.string().email(), pin: z.string().length(6) })
-      .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Invalid input", code: "INVALID_INPUT" }, 400);
-    // Ownership first: another account must not be able to burn this challenge's attempts
-    const pending = await store.getPin("change_email_new", body.data.new_email);
-    const owned = pending?.payload.user_id === ctx.user.id;
-    if (!owned || !(await store.checkPin("change_email_new", body.data.new_email, body.data.pin))) {
-      return c.json({ error: "Invalid or expired PIN", code: "INVALID_PIN" }, 400);
-    }
-    if (await store.findByEmail(body.data.new_email)) {
-      return c.json({ error: "Email already in use", code: "EMAIL_EXISTS" }, 409);
-    }
-    const oldEmail = ctx.user.email;
-    const updated = (await store.updateUser(ctx.user.id, { email: body.data.new_email }))!;
-    await store.deletePin("change_email_current", oldEmail);
-    await store.deletePin("change_email_new", body.data.new_email);
     return c.json({ user: store.toPublicUser(updated) });
   });
 

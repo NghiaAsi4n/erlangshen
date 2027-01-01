@@ -1,25 +1,21 @@
-"""Signs up through the running Compose stack, recreates every container and signs in again.
+"""Signs in to the running Compose stack, recreates every container and checks that nothing was lost.
 
-Reads the PIN from Mailpit, so it also proves that sign-up works in production mode.
+Uses the first admin, so ADMIN_EMAIL and ADMIN_PASSWORD must be set in .env.
 Usage, from the repository root: docker compose up -d --wait && python scripts/verify_persistence.py
 """
 import json
-import re
 import secrets
 import subprocess
-import time
 import urllib.error
 import urllib.request
 
 
-def host_port(service: str, port: int) -> str:
-    """Asks Compose, because the host ports can be changed in .env."""
-    out = subprocess.run(["docker", "compose", "port", service, str(port)], check=True, capture_output=True, text=True)
-    return out.stdout.strip()
+def compose(*args: str) -> str:
+    return subprocess.run(["docker", "compose", *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-API = f"http://{host_port('api-gateway', 8080)}/api/v1"
-MAIL = f"http://{host_port('mailpit', 8025)}/api/v1"
+# Asked from Compose, because the host port can be changed in .env
+API = f"http://{compose('port', 'api-gateway', '8080')}/api/v1"
 
 
 def call(url: str, body: dict | None = None, token: str = "") -> dict:
@@ -32,30 +28,22 @@ def call(url: str, body: dict | None = None, token: str = "") -> dict:
         raise SystemExit(f"{url} answered {exc.code}: {exc.read().decode()}") from exc
 
 
-def emailed_pin(address: str) -> str:
-    for _ in range(20):
-        for message in call(f"{MAIL}/messages")["messages"]:
-            if message["To"][0]["Address"] == address:
-                return re.search(r"\b\d{6}\b", call(f"{MAIL}/message/{message['ID']}")["Text"])[0]
-        time.sleep(0.5)
-    raise SystemExit("The sign-up email did not arrive")
-
-
-account = {"email": f"check-{secrets.token_hex(4)}@example.com", "password": secrets.token_urlsafe(16)}
-started = call(f"{API}/auth/register/init", account)
-if "dev_pin" in started:
+env = dict(line.split("=", 1) for line in compose("exec", "-T", "auth-service", "env").splitlines() if "=" in line)
+if env.get("NODE_ENV") == "development":
     raise SystemExit("The stack runs in development mode; this check needs production mode")
-created = call(f"{API}/auth/register/verify", {"email": account["email"], "pin": emailed_pin(account["email"])})
-ticket = {"category": "bug", "subject": "Persistence check", "message": "Must survive a restart"}
-call(f"{API}/feedback", ticket, created["access_token"])
-print("signed up with the emailed PIN")
+if not env.get("ADMIN_EMAIL") or not env.get("ADMIN_PASSWORD"):
+    raise SystemExit("Set ADMIN_EMAIL and ADMIN_PASSWORD in .env before the first start")
+account = {"email": env["ADMIN_EMAIL"], "password": env["ADMIN_PASSWORD"]}
 
-subprocess.run(["docker", "compose", "up", "-d", "--force-recreate", "--wait"], check=True, capture_output=True)
+subject = f"Persistence check {secrets.token_hex(4)}"
+ticket = {"category": "bug", "subject": subject, "message": "Must survive a restart"}
+call(f"{API}/feedback", ticket, call(f"{API}/auth/login", account)["access_token"])
+print("signed in and sent feedback")
+
+compose("up", "-d", "--force-recreate", "--wait")
 print("recreated every container")
 
 token = call(f"{API}/auth/login", account)["access_token"]
-if [f["subject"] for f in call(f"{API}/feedback/mine", token=token)["items"]] != [ticket["subject"]]:
+if subject not in [f["subject"] for f in call(f"{API}/feedback/mine", token=token)["items"]]:
     raise SystemExit("The feedback was lost")
-if call(f"{API}/auth/entitlements", token=token)["plan"] != "free":
-    raise SystemExit("Unexpected plan")
 print("OK: account and feedback are still there")

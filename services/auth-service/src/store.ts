@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { openDb, type Db } from "@erlangshen/contracts/db";
-import { isDevMode, requireSecret, safeEqual } from "@erlangshen/contracts/server";
+import { isDevMode } from "@erlangshen/contracts/server";
 import type {
   AuthSession,
   DesktopAuthFlow,
@@ -11,9 +11,7 @@ import type {
   UserRole,
   WorkspaceMode,
 } from "@erlangshen/contracts";
-
-const PIN_KEY = requireSecret("JWT_SECRET");
-const MAX_PIN_ATTEMPTS = 5;
+import type { GoogleIdentity } from "./google.js";
 
 const MIGRATIONS = [
   `CREATE TABLE users (
@@ -65,6 +63,10 @@ const MIGRATIONS = [
      created_at timestamptz NOT NULL DEFAULT now(),
      expires_at timestamptz NOT NULL
    );`,
+  // Google sign-in replaces PINs by email
+  `DROP TABLE pins;
+   ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+   ALTER TABLE users ADD COLUMN google_sub text UNIQUE;`,
 ];
 
 /** Published in the README for local work; rejected outside dev mode. */
@@ -81,20 +83,12 @@ const FLOW = `flow_id, device_name, platform, hwid, user_id, created_at, expires
   CASE WHEN status = 'pending' AND expires_at < now() THEN 'expired' ELSE status END AS status`;
 
 export interface StoredUser extends UserProfile {
-  password_hash: string;
-}
-
-export type PinPurpose = "register" | "forgot_password" | "change_email_current" | "change_email_new";
-
-export interface PinChallenge {
-  purpose: PinPurpose;
-  email: string;
-  payload: Record<string, unknown>;
-  verified: boolean;
+  /** Only the first admin and the dev accounts can sign in with a password. */
+  password_hash: string | null;
+  google_sub: string | null;
 }
 
 const USER_PATCH_COLUMNS = [
-  "email",
   "user_name",
   "display_name",
   "role",
@@ -102,19 +96,14 @@ const USER_PATCH_COLUMNS = [
   "workspace_mode",
   "preferred_lang",
   "preferred_theme",
-  "password_hash",
 ] as const;
 type UserPatch = Partial<Pick<StoredUser, (typeof USER_PATCH_COLUMNS)[number]>>;
 
-/** The email or username was taken between the check and the write. */
+/** The email or username belongs to another account. */
 export class ConflictError extends Error {}
 
 const normalize = (email: string) => email.trim().toLowerCase();
 const newId = (prefix: string, bytes = 6) => `${prefix}_${crypto.randomBytes(bytes).toString("hex")}`;
-/** Keyed, because a plain hash of six digits can be reversed by trying them all. */
-const hashPin = (purpose: string, email: string, code: string) =>
-  crypto.createHmac("sha256", PIN_KEY).update(`${purpose}:${email}:${code}`).digest("hex");
-
 export class AuthStore {
   private constructor(readonly db: Db) {}
 
@@ -141,23 +130,24 @@ export class AuthStore {
     // A database first used in dev mode must not carry its public passwords into production
     for (const { id, password } of DEV_ACCOUNTS) {
       const user = await this.getUser(id);
-      if (user && bcrypt.compareSync(password, user.password_hash)) {
+      if (user?.password_hash && bcrypt.compareSync(password, user.password_hash)) {
         throw new Error(`${user.email} still uses its public dev password; use a fresh database outside dev mode.`);
       }
     }
     const email = process.env.ADMIN_EMAIL?.trim();
     const password = process.env.ADMIN_PASSWORD;
-    if (!email || !password || (await this.countUsers()) > 0) return;
-    if (password.length < 12 || DEV_ACCOUNTS.some((a) => a.password === password)) {
+    if (!email || (await this.countUsers()) > 0) return;
+    if (password && (password.length < 12 || DEV_ACCOUNTS.some((a) => a.password === password))) {
       throw new Error("ADMIN_PASSWORD must be a private value of at least 12 characters.");
     }
-    await this.createUser({ email, password_hash: bcrypt.hashSync(password, 10), role: "admin" });
+    // Without a password, this admin signs in with the Google account of that address
+    await this.createUser({ email, password_hash: password ? bcrypt.hashSync(password, 10) : undefined, role: "admin" });
   }
 
   // Users
 
   toPublicUser(u: StoredUser): UserProfile {
-    const { password_hash: _ph, ...rest } = u;
+    const { password_hash: _ph, google_sub: _gs, ...rest } = u;
     return rest;
   }
 
@@ -192,95 +182,58 @@ export class AuthStore {
 
   async createUser(params: {
     email: string;
-    password_hash: string;
+    password_hash?: string;
+    google_sub?: string;
+    display_name?: string;
     preferred_lang?: LangCode;
     preferred_theme?: ThemeMode;
     role?: UserRole;
   }): Promise<StoredUser> {
     const [user] = await this.db.query<StoredUser>(
-      `INSERT INTO users (id, email, role, is_setup_completed, preferred_lang, preferred_theme, password_hash)
-       VALUES ($1, $2, $3, false, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING *`,
+      `INSERT INTO users (id, email, role, is_setup_completed, preferred_lang, preferred_theme, password_hash,
+         google_sub, display_name)
+       VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING *`,
       [
         newId("usr"),
         normalize(params.email),
         params.role ?? "user",
         params.preferred_lang ?? "vi",
         params.preferred_theme ?? "dark",
-        params.password_hash,
+        params.password_hash ?? null,
+        params.google_sub ?? null,
+        params.display_name ?? null,
       ],
     );
     if (!user) throw new ConflictError("Email is already registered");
     return user;
   }
 
+  /** Finds or creates the account of a Google identity. */
+  async signInWithGoogle(google: GoogleIdentity, preferred_lang?: LangCode): Promise<StoredUser> {
+    const [known] = await this.db.query<StoredUser>("SELECT * FROM users WHERE google_sub = $1", [google.sub]);
+    if (known) return known;
+    if (google.ownsEmail) {
+      const [linked] = await this.db.query<StoredUser>(
+        "UPDATE users SET google_sub = $2, updated_at = now() WHERE email = $1 AND google_sub IS NULL RETURNING *",
+        [normalize(google.email), google.sub],
+      );
+      if (linked) return linked;
+    }
+    return this.createUser({ email: google.email, google_sub: google.sub, display_name: google.name, preferred_lang });
+  }
+
   async updateUser(id: string, patch: UserPatch): Promise<StoredUser | undefined> {
     const columns = USER_PATCH_COLUMNS.filter((k) => patch[k] !== undefined);
-    const values = columns.map((k) => (k === "email" ? normalize(patch.email!) : patch[k]));
+    const values = columns.map((k) => patch[k]);
     const assignments = [...columns.map((k, i) => `${k} = $${i + 2}`), "updated_at = now()"].join(", ");
     try {
       return (
         await this.db.query<StoredUser>(`UPDATE users SET ${assignments} WHERE id = $1 RETURNING *`, [id, ...values])
       )[0];
     } catch (err) {
-      if ((err as { code?: string }).code === "23505") throw new ConflictError("Email or username is already taken");
+      if ((err as { code?: string }).code === "23505") throw new ConflictError("Username is already taken");
       throw err;
     }
-  }
-
-  // PINs
-
-  /** Replaces any earlier challenge and returns the code, which is not stored in clear. */
-  async createPin(purpose: PinPurpose, rawEmail: string, payload: Record<string, unknown> = {}): Promise<string> {
-    const email = normalize(rawEmail);
-    const code = String(crypto.randomInt(100000, 1000000));
-    await this.db.query("DELETE FROM pins WHERE expires_at < now()");
-    await this.db.query(
-      `INSERT INTO pins (purpose, email, code_hash, payload, expires_at)
-       VALUES ($1, $2, $3, $4::jsonb, now() + interval '10 minutes')
-       ON CONFLICT (purpose, email) DO UPDATE SET code_hash = excluded.code_hash, payload = excluded.payload,
-         verified = false, failed_attempts = 0, expires_at = excluded.expires_at`,
-      [purpose, email, hashPin(purpose, email, code), JSON.stringify(payload)],
-    );
-    return code;
-  }
-
-  async getPin(purpose: PinPurpose, email: string): Promise<PinChallenge | undefined> {
-    const rows = await this.db.query<PinChallenge>(
-      "SELECT purpose, email, payload, verified FROM pins WHERE purpose = $1 AND email = $2 AND expires_at > now()",
-      [purpose, normalize(email)],
-    );
-    return rows[0];
-  }
-
-  /** Returns the challenge when the code matches; discards it after too many wrong guesses. */
-  async checkPin(purpose: PinPurpose, rawEmail: string, code: string): Promise<PinChallenge | undefined> {
-    const email = normalize(rawEmail);
-    return this.db.tx(async (sql) => {
-      // Row lock, so parallel guesses cannot exceed the attempt limit
-      const [pin] = await sql.query<PinChallenge & { code_hash: string; failed_attempts: number }>(
-        "SELECT * FROM pins WHERE purpose = $1 AND email = $2 AND expires_at > now() FOR UPDATE",
-        [purpose, email],
-      );
-      if (!pin) return undefined;
-      if (safeEqual(pin.code_hash, hashPin(purpose, email, code))) return pin;
-      if (pin.failed_attempts + 1 >= MAX_PIN_ATTEMPTS) {
-        await sql.query("DELETE FROM pins WHERE purpose = $1 AND email = $2", [purpose, email]);
-      } else {
-        await sql.query("UPDATE pins SET failed_attempts = failed_attempts + 1 WHERE purpose = $1 AND email = $2", [
-          purpose,
-          email,
-        ]);
-      }
-      return undefined;
-    });
-  }
-
-  async markPinVerified(purpose: PinPurpose, email: string): Promise<void> {
-    await this.db.query("UPDATE pins SET verified = true WHERE purpose = $1 AND email = $2", [purpose, normalize(email)]);
-  }
-
-  async deletePin(purpose: PinPurpose, email: string): Promise<void> {
-    await this.db.query("DELETE FROM pins WHERE purpose = $1 AND email = $2", [purpose, normalize(email)]);
   }
 
   // Sessions

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { WorkspaceMode } from "@erlangshen/contracts";
-import { api, updateStoredUser } from "@/lib/api";
+import { api, safeNextPath, updateStoredUser } from "@/lib/api";
 
-export default function SetupPage() {
+function SetupForm() {
   const router = useRouter();
+  const nextPath = safeNextPath(useSearchParams().get("next"));
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [mode, setMode] = useState<WorkspaceMode>("personal");
@@ -37,7 +38,7 @@ export default function SetupPage() {
         workspace_mode: mode,
       });
       updateStoredUser(res.user);
-      router.push("/portal");
+      router.push(nextPath);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể hoàn tất thiết lập");
     }
@@ -99,5 +100,13 @@ export default function SetupPage() {
         </form>
       </div>
     </div>
+  );
+}
+
+export default function SetupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SetupForm />
+    </Suspense>
   );
 }

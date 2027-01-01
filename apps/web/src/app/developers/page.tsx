@@ -4,7 +4,7 @@ import { EditorialHeader } from "@/components/EditorialHeader";
 import { useLang } from "@/lib/i18n";
 
 const ENDPOINTS = [
-  { method: "POST", path: "/api/v1/auth/register/init", service: "auth-service", desc: "Start 2-step email PIN registration" },
+  { method: "POST", path: "/api/v1/auth/google", service: "auth-service", desc: "Sign in with a Google ID token" },
   { method: "POST", path: "/api/v1/auth/desktop/flow", service: "auth-service", desc: "Create desktop pairing flow with HWID" },
   { method: "GET", path: "/api/v1/auth/entitlements", service: "license-service", desc: "Fetch plan features, quota & seat limits" },
   { method: "POST", path: "/api/v1/auth/checkout/orders", service: "license-service", desc: "Create VietQR payment order (ES* transfer code)" },

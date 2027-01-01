@@ -124,6 +124,11 @@ async function request<T>(
   return data as T;
 }
 
+/** A same-site path to return to after signing in; anything else becomes the portal. */
+export function safeNextPath(next: string | null): string {
+  return next && /^\/(?![/\\])/.test(next) ? next : "/portal";
+}
+
 export const api = {
   getSystem: () => request<PublicSystemInfo>("/public/system"),
   getReleases: () => request<{ items: ReleaseItem[] }>("/public/releases"),
@@ -151,34 +156,12 @@ export const api = {
       body: { email, password },
     }),
 
-  registerInit: (email: string, password: string) =>
-    request<{ message: string; dev_pin?: string }>("/auth/register/init", {
-      method: "POST",
-      body: { email, password },
-    }),
+  getAuthConfig: () => request<{ google_client_id: string | null }>("/auth/config"),
 
-  registerVerify: (email: string, pin: string) =>
-    request<{ access_token: string; refresh_token: string; user: UserProfile }>("/auth/register/verify", {
+  loginWithGoogle: (credential: string, preferred_lang: LangCode) =>
+    request<{ access_token: string; refresh_token: string; user: UserProfile }>("/auth/google", {
       method: "POST",
-      body: { email, pin },
-    }),
-
-  forgotPasswordInit: (email: string) =>
-    request<{ message: string; dev_pin?: string }>("/auth/forgot-password/init", {
-      method: "POST",
-      body: { email },
-    }),
-
-  forgotPasswordVerifyPin: (email: string, pin: string) =>
-    request<{ verified: boolean }>("/auth/forgot-password/verify-pin", {
-      method: "POST",
-      body: { email, pin },
-    }),
-
-  forgotPasswordReset: (email: string, pin: string, new_password: string) =>
-    request<{ ok: boolean }>("/auth/forgot-password/reset", {
-      method: "POST",
-      body: { email, pin, new_password },
+      body: { credential, preferred_lang },
     }),
 
   checkUsername: (user_name: string) =>

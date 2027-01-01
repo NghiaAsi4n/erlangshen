@@ -5,19 +5,19 @@ import type { Db } from "@erlangshen/contracts/db";
 import { isDevMode, requireSecret } from "@erlangshen/contracts/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuthApp } from "./app.js";
-import type { SendPin } from "./mailer.js";
+import type { GoogleIdentity } from "./google.js";
 import { AuthStore } from "./store.js";
 
 const DEMO = { email: "demo@erlangshen.app", password: "Demo@123456" };
 
 let db: Db | undefined;
 
-async function setup(sendPin: SendPin | null = null) {
+async function setup(google?: GoogleIdentity) {
   // Starting an embedded database takes seconds, so tests share one and begin from empty tables
   db ??= (await AuthStore.open()).db;
-  await db.query("TRUNCATE users, sessions, pins, desktop_flows");
+  await db.query("TRUNCATE users, sessions, desktop_flows");
   const store = await AuthStore.open(db);
-  const app = createAuthApp(store, sendPin);
+  const app = createAuthApp(store, google ? "client-id" : null, google ? async () => google : null);
   const call = async (route: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await app.request(route, {
       method: body === undefined ? "GET" : "POST",
@@ -29,7 +29,7 @@ async function setup(sendPin: SendPin | null = null) {
   return { store, call };
 }
 
-const wrongPin = (pin: string) => (pin === "111111" ? "222222" : "111111");
+const GOOGLE: GoogleIdentity = { sub: "g-1", email: "New@gmail.com", name: "New", ownsEmail: true };
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -37,27 +37,34 @@ afterEach(() => {
 });
 
 describe("auth-service security", () => {
-  it("discards a PIN after five wrong guesses", async () => {
-    const { call } = await setup();
-    const { data } = await call("/auth/forgot-password/init", { email: DEMO.email });
-    for (let i = 0; i < 5; i++) {
-      const r = await call("/auth/forgot-password/verify-pin", { email: DEMO.email, pin: wrongPin(data.dev_pin) });
-      expect(r.status).toBe(400);
-    }
-    const r = await call("/auth/forgot-password/reset", {
-      email: DEMO.email,
-      pin: data.dev_pin,
-      new_password: "new-password-1",
-    });
-    expect(r.status).toBe(400);
+  it("signs the same Google account in to the same user", async () => {
+    const { store, call } = await setup(GOOGLE);
+    const first = await call("/auth/google", { credential: "t" });
+    expect(first.data.user).toMatchObject({ email: "new@gmail.com", display_name: "New", role: "user" });
+    expect(first.data.user).not.toHaveProperty("google_sub");
+    const second = await call("/auth/google", { credential: "t" });
+    expect(second.data.user.id).toBe(first.data.user.id);
+    expect(await store.countUsers()).toBe(3);
+    // The account has no password, so none may work
+    expect((await call("/auth/login", { email: "new@gmail.com", password: "null" })).status).toBe(401);
   });
 
-  it("limits PIN issuing equally for known and unknown emails", async () => {
+  it("takes over an existing account only when Google runs the mailbox", async () => {
+    const own = await setup({ ...GOOGLE, email: DEMO.email });
+    expect((await own.call("/auth/google", { credential: "t" })).data.user.id).toBe("usr_demo_001");
+    // Already linked: another Google account with that address must not get in
+    const other = createAuthApp(own.store, "client-id", async () => ({ ...GOOGLE, sub: "g-2", email: DEMO.email }));
+    const post = { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"credential":"t"}' };
+    expect((await other.request("/auth/google", post)).status).toBe(409);
+
+    const foreign = await setup({ ...GOOGLE, email: DEMO.email, ownsEmail: false });
+    expect((await foreign.call("/auth/google", { credential: "t" })).status).toBe(409);
+  });
+
+  it("refuses Google sign-in until it is configured", async () => {
     const { call } = await setup();
-    for (const email of [DEMO.email, "nobody@example.com"]) {
-      for (let i = 0; i < 5; i++) expect((await call("/auth/forgot-password/init", { email })).status).toBe(200);
-      expect((await call("/auth/forgot-password/init", { email })).status).toBe(429);
-    }
+    expect((await call("/auth/config")).data).toEqual({ google_client_id: null });
+    expect((await call("/auth/google", { credential: "t" })).status).toBe(503);
   });
 
   it("blocks repeated login failures per address, not for the whole account", async () => {
@@ -79,17 +86,6 @@ describe("auth-service security", () => {
     expect((await call("/auth/me", undefined, headers)).status).toBe(401);
   });
 
-  it("requires current-email authorization before resending a change PIN", async () => {
-    const { call } = await setup();
-    const { data } = await call("/auth/login", DEMO);
-    const r = await call(
-      "/auth/email/change-resend-new",
-      { new_email: "new@example.com" },
-      { Authorization: `Bearer ${data.access_token}` },
-    );
-    expect(r.status).toBe(403);
-  });
-
   it("does not approve a desktop flow twice", async () => {
     const { call } = await setup();
     const headers = { Authorization: `Bearer ${(await call("/auth/login", DEMO)).data.access_token}` };
@@ -98,19 +94,12 @@ describe("auth-service security", () => {
     expect((await call("/auth/desktop/authorize", { flow_id: flow.flow_id }, headers)).status).toBe(409);
   });
 
-  it("keeps accounts and revocations across a restart, without clear-text secrets", async () => {
+  it("keeps accounts and revocations across a restart", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-test-"));
     vi.stubEnv("DEV_DATA_DIR", dir);
     let store = await AuthStore.open();
     try {
-      const app = createAuthApp(store, null);
-      const post = (route: string, body: object) =>
-        app.request(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const init = await post("/auth/register/init", { email: "new@example.com", password: "Password@123" });
-      const { dev_pin } = (await init.json()) as { dev_pin: string };
-      const [pin] = await store.db.query("SELECT * FROM pins");
-      expect(JSON.stringify(pin)).not.toMatch(new RegExp(`Password@123|"${dev_pin}"`));
-      expect((await post("/auth/register/verify", { email: "new@example.com", pin: dev_pin })).status).toBe(201);
+      await store.signInWithGoogle(GOOGLE);
       const session = { user_id: "usr_demo_001", device_label: "", user_agent: "", ip_address: "" };
       await store.createSession({ ...session, refresh_token: "revoked" });
       await store.revokeAllUserSessions("usr_demo_001");
@@ -118,7 +107,7 @@ describe("auth-service security", () => {
 
       await store.db.close();
       store = await AuthStore.open();
-      expect(await store.findByEmail("new@example.com")).toBeTruthy();
+      expect(await store.findByEmail("new@gmail.com")).toBeTruthy();
       expect(await store.touchSession("revoked")).toBeUndefined();
       expect(await store.touchSession("live")).toBeTruthy();
 
@@ -131,7 +120,6 @@ describe("auth-service security", () => {
   }, 30_000);
 
   it("treats an unset NODE_ENV as production", async () => {
-    const { call } = await setup();
     vi.stubEnv("NODE_ENV", "");
     vi.stubEnv("DATABASE_URL", "");
     expect(isDevMode()).toBe(false);
@@ -140,30 +128,6 @@ describe("auth-service security", () => {
       expect(() => requireSecret("JWT_SECRET")).toThrow();
     }
     await expect(AuthStore.open()).rejects.toThrow(/DATABASE_URL/);
-    // Without a way to deliver the PIN, claiming it was sent would be a lie
-    const r = await call("/auth/register/init", { email: "a@example.com", password: "Password@123" });
-    expect(r.status).toBe(503);
-    expect(r.data).not.toHaveProperty("dev_pin");
-  });
-
-  it("emails the PIN and keeps it out of the response outside dev mode", async () => {
-    const sent: string[][] = [];
-    const { call } = await setup(async (...mail) => void sent.push(mail));
-    vi.stubEnv("NODE_ENV", "production");
-    const r = await call("/auth/register/init", { email: "a@example.com", password: "Password@123" });
-    expect(r.status).toBe(200);
-    expect(r.data).not.toHaveProperty("dev_pin");
-    expect(sent).toEqual([["a@example.com", "register", expect.stringMatching(/^\d{6}$/)]]);
-    expect((await call("/auth/register/verify", { email: "a@example.com", pin: sent[0][2] })).status).toBe(201);
-  });
-
-  it("reports a failed email instead of pretending it was sent", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const { store, call } = await setup(async () => {
-      throw new Error("smtp down");
-    });
-    expect((await call("/auth/register/init", { email: "a@example.com", password: "Password@123" })).status).toBe(503);
-    expect(await store.getPin("register", "a@example.com")).toBeUndefined();
   });
 
   it("creates the first admin from the environment outside dev mode", async () => {
@@ -175,6 +139,13 @@ describe("auth-service security", () => {
     await expect(AuthStore.open(store.db)).rejects.toThrow(/ADMIN_PASSWORD/);
     vi.stubEnv("ADMIN_PASSWORD", "a-long-private-value");
     expect((await (await AuthStore.open(store.db)).findByEmail("owner@example.com"))?.role).toBe("admin");
+
+    // The password is optional: the owner can use Google instead
+    await store.db.query("DELETE FROM users");
+    vi.stubEnv("ADMIN_PASSWORD", "");
+    await AuthStore.open(store.db);
+    const admin = await store.signInWithGoogle({ ...GOOGLE, email: "owner@example.com" });
+    expect(admin.role).toBe("admin");
   });
 
   it("reports session state to the gateway only", async () => {

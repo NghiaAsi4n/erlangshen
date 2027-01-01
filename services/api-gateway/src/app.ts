@@ -62,7 +62,7 @@ function clientIp(c: Context): string {
   }
 }
 
-const CREDENTIAL_ROUTES = /^\/auth\/(login|register|forgot-password|pin|email|username|desktop\/flow)(\/|$)/;
+const CREDENTIAL_ROUTES = /^\/auth\/(login|google|username|desktop\/flow)(\/|$)/;
 const ANONYMOUS_WRITE_ROUTES = /^\/(feedback|public)(\/|$)/;
 
 interface TokenClaims {

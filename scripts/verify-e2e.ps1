@@ -12,14 +12,14 @@ if ($busy.Count -gt 0) { throw "Port(s) already in use: $(($busy.Port | Sort-Obj
 $gw = "http://127.0.0.1:$($ports.gateway)"
 $engine = "http://127.0.0.1:$($ports.engine)"
 
-$envNames = "NODE_ENV", "PORT", "HOST", "DATABASE_URL", "DEV_DATA_DIR", "SMTP_URL", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID", "ERLANGSHEN_PROJECTS_DIR", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
+$envNames = "NODE_ENV", "PORT", "HOST", "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID", "ERLANGSHEN_PROJECTS_DIR", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
   "AUTH_SERVICE_URL", "LICENSE_SERVICE_URL", "CATALOG_SERVICE_URL", "AI_GATEWAY_URL"
 $savedEnv = @{}
 foreach ($n in $envNames) { $savedEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
 $env:NODE_ENV = "development"
 $env:HOST = $null
-# Embedded in-memory database, no email and no AI providers: the suite needs nothing but this repository
-foreach ($n in "DATABASE_URL", "DEV_DATA_DIR", "SMTP_URL", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID") { [Environment]::SetEnvironmentVariable($n, $null) }
+# Embedded in-memory database, no Google and no AI providers: the suite needs nothing but this repository
+foreach ($n in "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID") { [Environment]::SetEnvironmentVariable($n, $null) }
 $env:ERLANGSHEN_PROJECTS_DIR = Join-Path ([IO.Path]::GetTempPath()) "erlangshen-e2e-$([guid]::NewGuid())"
 $env:JWT_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"
 $env:INTERNAL_SERVICE_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"
@@ -73,13 +73,13 @@ try {
   if ($sys.site_name -ne "ERLANG SHEN") { throw "Unexpected site_name: $($sys.site_name)" }
   Write-Output "   OK: site_name=$($sys.site_name), latest=$($sys.latest_release.version)"
 
-  Write-Output "3) Register 2-step PIN + Setup"
-  $email = "e2e_$(Get-Random)@erlangshen.app"
-  $init = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/register/init" -ContentType "application/json" -Body (@{ email = $email; password = "Password@123" } | ConvertTo-Json)
-  $reg = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/register/verify" -ContentType "application/json" -Body (@{ email = $email; pin = $init.dev_pin } | ConvertTo-Json)
+  Write-Output "3) Dev Account Sign-in + Setup"
+  # People sign in with Google, which cannot be automated; its token checks are unit tested in auth-service
+  Assert-Status 503 "$gw/api/v1/auth/google" -Method Post -Body (@{ credential = "x" } | ConvertTo-Json)
+  $reg = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/login" -ContentType "application/json" -Body (@{ email = "demo@erlangshen.app"; password = "Demo@123456" } | ConvertTo-Json)
   $hdr = @{ Authorization = "Bearer $($reg.access_token)" }
   $null = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/setup" -Headers $hdr -ContentType "application/json" -Body (@{ user_name = "e2e_director"; workspace_mode = "personal" } | ConvertTo-Json)
-  Write-Output "   OK: registered & setup completed for $email"
+  Write-Output "   OK: signed in & setup completed, unconfigured Google sign-in refused"
 
   Write-Output "4) Upgrade Plan + Desktop Auth Flow + HWID Registration"
   $null = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/subscription" -Headers $hdr -ContentType "application/json" -Body (@{ plan = "pro"; billing_cycle = "annual" } | ConvertTo-Json)

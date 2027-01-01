@@ -3,7 +3,15 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 Write-Output "Starting Erlang Shen Microservices Stack..."
-$env:NODE_ENV = "development" # local only: PINs are returned by the API and dev accounts exist
+# Keys such as GOOGLE_CLIENT_ID and GEMINI_API_KEY come from .env; empty values are skipped
+if (Test-Path .env) {
+  foreach ($line in Get-Content .env -Encoding UTF8) {
+    if ($line -match '^\s*([A-Za-z_]\w*)=(.*)$' -and $Matches[2].Trim()) {
+      [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim().Trim('"'))
+    }
+  }
+}
+$env:NODE_ENV = "development" # local only: public dev accounts exist
 $env:DEV_DATA_DIR = "$root\.data\postgres" # embedded PostgreSQL; ignored when DATABASE_URL is set
 $env:PORT = "8081"
 Start-Process -NoNewWindow -FilePath "node" -ArgumentList "services/auth-service/dist/index.js"

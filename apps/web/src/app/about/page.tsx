@@ -22,8 +22,8 @@ export default function AboutPage() {
       date: "2026 Q1",
       title: t("Control Plane Microservices", "Microservices Control Plane"),
       desc: t(
-        "Hệ thống microservice Hono phân tán (API Gateway, Auth PIN OTP & desktop_flow, License HWID, Catalog và AI Gateway).",
-        "Distributed Hono microservices (API Gateway, Auth with PIN OTP & desktop_flow pairing, License HWID enforcement, Catalog & AI Gateway).",
+        "Hệ thống microservice Hono phân tán (API Gateway, Auth Google Sign-In & desktop_flow, License HWID, Catalog và AI Gateway).",
+        "Distributed Hono microservices (API Gateway, Auth with Google Sign-In & desktop_flow pairing, License HWID enforcement, Catalog & AI Gateway).",
       ),
     },
     {

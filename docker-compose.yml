@@ -20,14 +20,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # Catches outgoing email for local use; read it at http://127.0.0.1:18025
-  mailpit:
-    image: axllent/mailpit:v1.35.1
-    container_name: erlangshen-mailpit
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${MAILPIT_PORT:-18025}:8025"
-
   auth-service:
     build:
       context: .
@@ -42,9 +34,8 @@ services:
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      # Replace with a real provider's URL to deliver mail to people
-      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
-      MAIL_FROM: ${MAIL_FROM:-Erlang Shen <no-reply@erlangshen.local>}
+      # Google sign-in is refused until this is set
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     expose:
       - "8081"
     restart: unless-stopped

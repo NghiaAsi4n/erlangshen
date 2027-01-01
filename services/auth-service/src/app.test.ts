@@ -3,24 +3,20 @@ import { createAuthApp } from "./app.js";
 import { AuthStore } from "./store.js";
 
 describe("auth-service", () => {
-  it("completes 2-step register, setup, and desktop pairing flow", async () => {
-    const app = createAuthApp(await AuthStore.open());
+  it("completes Google sign-up, setup, and desktop pairing flow", async () => {
+    const app = createAuthApp(await AuthStore.open(), "client-id", async () => ({
+      sub: "g-1",
+      email: "director@gmail.com",
+      name: "Director",
+      ownsEmail: true,
+    }));
 
-    const initRes = await app.request("/auth/register/init", {
+    const verifyRes = await app.request("/auth/google", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "director@erlangshen.app", password: "Password@123" }),
+      body: JSON.stringify({ credential: "token" }),
     });
-    expect(initRes.status).toBe(200);
-    const initJson = (await initRes.json()) as { dev_pin: string };
-    expect(initJson.dev_pin).toHaveLength(6);
-
-    const verifyRes = await app.request("/auth/register/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "director@erlangshen.app", pin: initJson.dev_pin }),
-    });
-    expect(verifyRes.status).toBe(201);
+    expect(verifyRes.status).toBe(200);
     const verifyJson = (await verifyRes.json()) as { access_token: string; user: { is_setup_completed: boolean } };
     expect(verifyJson.user.is_setup_completed).toBe(false);
 

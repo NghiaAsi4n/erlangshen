@@ -1,6 +1,7 @@
 import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { describe, expect, it } from "vitest";
-import { exportRefusal, isOlderVersion, readIntent, sceneDialogue } from "./studio";
+import { exportRefusal, isOlderVersion, readIntent, sceneDialogue, withUniqueIds } from "./studio";
+import type { StudioProject } from "./types";
 
 describe("studio", () => {
   it("gives each line of dialogue to exactly one scene", () => {
@@ -28,6 +29,12 @@ describe("studio", () => {
     expect(exportRefusal(PLAN_ENTITLEMENTS.plus, "720p")).toBeNull();
     expect(exportRefusal(PLAN_ENTITLEMENTS.plus, "1080p")).toContain("720p");
     expect(exportRefusal(PLAN_ENTITLEMENTS.ultra, "4k")).toBeNull();
+  });
+
+  it("separates projects that were saved with the same id", () => {
+    const project = (id: string) => ({ id, name: id, chats: [] }) as unknown as StudioProject;
+    const ids = withUniqueIds([project("a"), project("a"), project("b")]).map((p) => p.id);
+    expect(ids).toEqual(["a", "a_1", "b"]);
   });
 
   it("compares versions by number", () => {

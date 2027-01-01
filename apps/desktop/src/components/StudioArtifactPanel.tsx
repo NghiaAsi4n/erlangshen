@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -34,6 +35,7 @@ interface StudioArtifactPanelProps {
   tab: ArtifactTab;
   scenes: SceneItem[];
   dialogue?: DialogueLine[];
+  loadThumbnail: (videoPath: string, timestampMs: number) => Promise<string>;
   /** What is running now; only one step runs at a time. */
   busyStep: string | null;
   entitlements: PlanEntitlements;
@@ -88,7 +90,28 @@ interface StudioArtifactPanelProps {
   onRedo: () => void;
 }
 
+/** Loads its frame only when it scrolls into view: a film can have thousands of scenes. */
+function SceneThumbnail({ load }: { load: () => Promise<string> }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      load().then(setSrc, () => {});
+    });
+    if (box.current) observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="aspect-video w-20 shrink-0 overflow-hidden rounded bg-rail">
+      {src && <img src={src} alt="" className="h-full w-full object-cover" />}
+    </div>
+  );
+}
+
 export function StudioArtifactPanel({
+  loadThumbnail,
   projectName,
   videoPath,
   youtubeUrl,
@@ -364,6 +387,7 @@ export function StudioArtifactPanel({
                         type="button"
                         disabled={i === 0}
                         onClick={() => onMoveScene(sc.index, -1)}
+                        aria-label={`Đưa cảnh ${sc.index} lên`}
                         className="rounded p-0.5 text-muted hover:bg-hover disabled:opacity-30"
                       >
                         <ArrowUp className="h-3 w-3" />
@@ -372,6 +396,7 @@ export function StudioArtifactPanel({
                         type="button"
                         disabled={i === scenes.length - 1}
                         onClick={() => onMoveScene(sc.index, 1)}
+                        aria-label={`Đưa cảnh ${sc.index} xuống`}
                         className="rounded p-0.5 text-muted hover:bg-hover disabled:opacity-30"
                       >
                         <ArrowDown className="h-3 w-3" />
@@ -379,18 +404,27 @@ export function StudioArtifactPanel({
                       <button
                         type="button"
                         onClick={() => onRemoveScene(sc.index)}
+                        aria-label={`Xoá cảnh ${sc.index}`}
                         className="rounded p-0.5 text-muted hover:text-danger"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
                   </div>
-                  <input
-                    value={sc.summary}
-                    onChange={(e) => onUpdateSceneSummary(sc.index, e.target.value)}
-                    aria-label={`Ghi chú cảnh ${sc.index}`}
-                    className="mt-2 w-full rounded border border-transparent bg-rail px-2 py-1 text-[12.5px] text-ink outline-none focus:border-ink/40"
-                  />
+                  <div className="mt-2 flex items-center gap-2">
+                    {videoPath && (
+                      <SceneThumbnail
+                        key={`${videoPath}|${sc.start_ms}|${sc.end_ms}`}
+                        load={() => loadThumbnail(videoPath, Math.round((sc.start_ms + sc.end_ms) / 2))}
+                      />
+                    )}
+                    <input
+                      value={sc.summary}
+                      onChange={(e) => onUpdateSceneSummary(sc.index, e.target.value)}
+                      aria-label={`Ghi chú cảnh ${sc.index}`}
+                      className="min-w-0 flex-1 rounded border border-transparent bg-rail px-2 py-1 text-[12.5px] text-ink outline-none focus:border-ink/40"
+                    />
+                  </div>
                   {dialogue && sceneDialogue(sc, dialogue) && (
                     <p className="mt-1.5 line-clamp-3 px-2 text-[11.5px] leading-relaxed text-muted">“{sceneDialogue(sc, dialogue)}”</p>
                   )}

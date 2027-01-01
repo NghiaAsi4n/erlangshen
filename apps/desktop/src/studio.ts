@@ -1,5 +1,5 @@
 import type { ExportResolution, PlanEntitlements } from "@erlangshen/contracts";
-import type { DialogueLine, SceneItem } from "./types";
+import type { DialogueLine, SceneItem, StudioProject } from "./types";
 
 const MAX_TRANSCRIPT_CHARS = 4000; // the limit ai-gateway-service sets per scene
 
@@ -36,6 +36,16 @@ export function exportRefusal(plan: PlanEntitlements, resolution: ExportResoluti
     return `Gói hiện tại xuất tối đa ${plan.maxExportResolution}. Hãy chọn độ phân giải thấp hơn hoặc nâng cấp gói.`;
   }
   return null;
+}
+
+/** Importing one file twice used to give two projects the same id, so deleting one removed both. */
+export function withUniqueIds(projects: StudioProject[]): StudioProject[] {
+  const seen = new Set<string>();
+  return projects.map((project, index) => {
+    const id = seen.has(project.id) ? `${project.id}_${index}` : project.id;
+    seen.add(id);
+    return id === project.id ? project : { ...project, id };
+  });
 }
 
 /** Compares versions such as 0.9.0 and 0.10.0 by number. */

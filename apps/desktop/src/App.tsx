@@ -8,7 +8,7 @@ import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
-import { exportRefusal, isOlderVersion, readIntent, sceneDialogue } from "./studio";
+import { exportRefusal, isOlderVersion, readIntent, sceneDialogue, withUniqueIds } from "./studio";
 import type {
   ArtifactTab,
   ChatMessage,
@@ -46,6 +46,22 @@ async function engineFetch(path: string, body?: unknown): Promise<Response> {
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+const thumbnails = new Map<string, Promise<string>>();
+
+/** One frame of the film as a data URL, cut by the local engine. */
+function loadThumbnail(videoPath: string, timestampMs: number): Promise<string> {
+  const key = `${timestampMs}|${videoPath}`;
+  let image = thumbnails.get(key);
+  if (!image) {
+    image = engineFetch("/projects/preview/thumbnail", { video_path: videoPath, timestamp_ms: timestampMs, width: 160 })
+      .then((res) => readJson<{ data_url: string }>(res, "Không có ảnh xem trước"))
+      .then((data) => data.data_url);
+    image.catch(() => thumbnails.delete(key)); // the engine may be back later
+    thumbnails.set(key, image);
+  }
+  return image;
 }
 
 /** Reads a JSON reply, or throws with the reason the server gave. */
@@ -109,7 +125,7 @@ function loadInitialProjects(): StudioProject[] {
     const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
     if (!raw) return INITIAL_PROJECTS;
     const parsed = JSON.parse(raw) as StudioProject[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_PROJECTS;
+    return Array.isArray(parsed) && parsed.length > 0 ? withUniqueIds(parsed) : INITIAL_PROJECTS;
   } catch {
     return INITIAL_PROJECTS;
   }
@@ -509,6 +525,8 @@ export function App() {
 
   function handleDeleteProject(projectId: string) {
     if (projects.length <= 1) return;
+    const name = projects.find((p) => p.id === projectId)?.name ?? "";
+    if (!window.confirm(`Xoá dự án "${name}"? Không thể hoàn tác.`)) return;
     const remaining = projects.filter((p) => p.id !== projectId);
     setProjects(remaining);
     if (activeProjectId === projectId) {
@@ -548,7 +566,6 @@ export function App() {
     if (projectLimitReached()) return;
     try {
       const m = JSON.parse(jsonText) as {
-        id?: string;
         title?: string;
         video_path?: string;
         youtube_url?: string;
@@ -556,7 +573,7 @@ export function App() {
         dialogue?: DialogueLine[];
         script_text?: string;
       };
-      const pid = m.id || `prj_imp_${Date.now().toString(36)}`;
+      const pid = `prj_imp_${Date.now().toString(36)}`; // never the id in the file: that project may still be here
       const cid = `chat_imp_${Date.now().toString(36)}`;
       const imported: StudioProject = {
         id: pid,
@@ -651,7 +668,8 @@ export function App() {
       local_path: string;
       chapters: Array<{ start_time: number; end_time: number; title: string }>;
     }>(await engineFetch("/projects/ingest/youtube", { url, download: true }), "Không thể tải video YouTube");
-    pushUndoSnapshot();
+    setUndoStack([]);
+    setRedoStack([]);
     updateActiveChat((c) => ({
       ...c,
       title: data.title ? data.title.slice(0, 38) : c.title,
@@ -696,12 +714,11 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device_name: "Erlang Shen Desktop", platform: "windows", hwid }),
       });
-      if (!res.ok) throw new Error("API Gateway offline");
-      const data = (await res.json()) as { flow_id: string; poll_token: string };
+      const data = await readJson<{ flow_id: string; poll_token: string }>(res, "Không thể bắt đầu đăng nhập");
       await openExternal(`${WEB_BASE}/?desktop_flow=${encodeURIComponent(data.flow_id)}`);
       setAuthStatus("Chờ xác nhận trình duyệt...");
 
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 100; i++) { // the server keeps a request for 5 minutes
         await new Promise((r) => setTimeout(r, 3000));
         const poll = await fetch(
           `${API_BASE}/auth/desktop/flow/${encodeURIComponent(data.flow_id)}/status?poll_token=${encodeURIComponent(data.poll_token)}`,
@@ -727,12 +744,13 @@ export function App() {
           return;
         }
         if (st.status === "denied" || st.status === "expired") {
-          setAuthStatus(`Phiên: ${st.status}`);
+          setAuthStatus(st.status === "denied" ? "Bạn đã từ chối đăng nhập trên web." : "Yêu cầu đăng nhập đã hết hạn.");
           return;
         }
       }
+      setAuthStatus("Yêu cầu đăng nhập đã hết hạn.");
     } catch (err) {
-      setAuthStatus(err instanceof Error ? err.message : "Lỗi kết nối");
+      setAuthStatus(errorText(err));
     }
   }
 
@@ -1214,6 +1232,7 @@ export function App() {
 
         {artifactOpen && (
           <StudioArtifactPanel
+            loadThumbnail={loadThumbnail}
             projectName={activeProject.name}
             videoPath={activeChat.videoPath}
             youtubeUrl={activeChat.youtubeUrl ?? ""}

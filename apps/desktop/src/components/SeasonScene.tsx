@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { DROP_FRAMES, artPixel, branch, cloud, dot, drop, flyer, ground, hanging, skyBody, type Ctx } from "../pixelArt";
+import { DROP_FRAMES, artPixel, branch, cloud, dot, drop, flyer, hanging, skyBody, type Ctx } from "../pixelArt";
 import type { DropKind, FallKind, Scene } from "../scene";
 
 const FRAMES_PER_SEC = 15;
@@ -15,8 +15,6 @@ interface Particle {
 
 interface Drop extends Omit<Particle, "color"> {
   kind: DropKind;
-  /** Frames spent lying on the ground. */
-  rested: number;
 }
 
 interface Spark extends Particle {
@@ -67,8 +65,12 @@ export function SeasonScene({ scene }: { scene: Scene }) {
     <div
       aria-hidden
       className="pointer-events-none absolute inset-0 overflow-hidden"
-      // Fade out behind the greeting and the composer
-      style={{ maskImage: "radial-gradient(ellipse 400px 150px at 50% 50%, rgb(0 0 0 / 0.12) 70%, black 130%)" }}
+      // Fade out behind the greeting and the composer, and leave the bottom of the window empty
+      style={{
+        maskImage:
+          "radial-gradient(ellipse 400px 150px at 50% 50%, rgb(0 0 0 / 0.12) 70%, black 130%), linear-gradient(black 55%, transparent 78%)",
+        maskComposite: "intersect",
+      }}
     >
       <canvas ref={canvasRef} className="absolute bottom-0 left-0" style={{ imageRendering: "pixelated" }} />
     </div>
@@ -81,7 +83,6 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
   const hang = scene.hang && hanging(scene.hang);
   const sky = scene.sky && skyBody(scene.sky);
   const clouds = scene.clouds ? [cloud(true), cloud(false)] : [];
-  const plants = scene.ground?.map((kind, i) => ground(kind, scene.grass, i + 3));
   const flyers = scene.flyers && ["#f08a5d", "#7fa8dc", "#e9a520"].map((color) => flyer(scene.flyers!, color));
   const dropFrames = new Map(scene.drops?.kinds.map((kind) => [kind, drop(kind)]));
   const drops: Drop[] = [];
@@ -106,21 +107,10 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
     if (right) drawBranch(ctx, right, t + 1.7, w, true);
     if (scene.hang) drawHanging(ctx, scene.hang, hang, t, w);
 
-    if (plants) {
-      ctx.drawImage(plants[0], scene.ground![0] === "kumquat" ? 14 : 0, h - plants[0].height);
-      if (scene.ground![1] === "banhChung") ctx.drawImage(plants[1], w - plants[1].width - 14, h - plants[1].height);
-      else {
-        ctx.save();
-        ctx.scale(-1, 1);
-        ctx.drawImage(plants[1], -w, h - plants[1].height);
-        ctx.restore();
-      }
-    }
-
     flyers?.forEach((wings, i) => {
       const x = w * (0.5 + 0.44 * Math.sin(t * 0.13 + i * 2.1));
-      const y = h * (0.62 + 0.2 * Math.sin(t * 0.31 + i * 1.3)) + 5 * Math.sin(t * 2 + i);
-      ctx.drawImage(wings[(frame >> 1) % 2], Math.round(x), Math.round(scene.flyers === "bat" ? y - h * 0.4 : y));
+      const y = h * (0.42 + 0.16 * Math.sin(t * 0.31 + i * 1.3)) + 5 * Math.sin(t * 2 + i);
+      ctx.drawImage(wings[(frame >> 1) % 2], Math.round(x), Math.round(scene.flyers === "bat" ? y - h * 0.2 : y));
     });
 
     if (scene.firecrackers) {
@@ -134,15 +124,11 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
       while (drops.length < count) drops.push(spawnDrop(kinds, w, h, true));
       drops.forEach((d, i) => {
         const image = dropFrames.get(d.kind)![Math.floor(d.phase) % DROP_FRAMES];
-        const floor = h - image.height / 2 - 4;
-        if (d.y < floor) {
-          d.y += d.vy;
-          d.x += Math.sin(t * 1.1 + i) * 0.4;
-          d.phase += d.vx;
-        } else if (++d.rested > FRAMES_PER_SEC * 5) drops[i] = spawnDrop(kinds, w, h, false);
-        // Blink away like an item in an old video game
-        if (d.rested < FRAMES_PER_SEC * 4 || frame % 4 < 2)
-          ctx.drawImage(image, Math.round(d.x - image.width / 2), Math.round(d.y - image.height / 2));
+        d.y += d.vy;
+        d.x += Math.sin(t * 1.1 + i) * 0.4;
+        d.phase += d.vx;
+        if (d.y > h) drops[i] = spawnDrop(kinds, w, h, false);
+        else ctx.drawImage(image, Math.round(d.x - image.width / 2), Math.round(d.y - image.height / 2));
       });
     }
 
@@ -153,7 +139,7 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
         p.x += p.vx + (kind === "rain" ? 0 : Math.sin(t * 1.3 + p.phase) * 0.35);
         p.y += p.vy;
         if (p.y > h + 4 || p.y < -24 || p.x < -12 || p.x > w + 12) falling[i] = spawn(kind, colors, w, h, false);
-        else drawFalling(ctx, kind, p, frame, h);
+        else drawFalling(ctx, kind, p, frame);
       });
     }
   };
@@ -164,12 +150,10 @@ function spawnDrop(kinds: DropKind[], w: number, h: number, anywhere: boolean): 
   return {
     kind: kinds[Math.floor(r() * kinds.length)],
     x: 12 + r() * (w - 24),
-    // Spread the first ones out above the window too, so that they do not all land together
-    y: anywhere ? r() * h * 1.6 - h * 0.8 : -12 - r() * h * 0.5,
+    y: anywhere ? r() * h : -12 - r() * h * 0.5,
     vx: 0.2 + r() * 0.25,
     vy: 0.9 + r() * 0.8,
     phase: r() * DROP_FRAMES,
-    rested: 0,
   };
 }
 
@@ -275,13 +259,12 @@ function spawn(kind: FallKind, colors: string[], w: number, h: number, anywhere:
   };
 }
 
-function drawFalling(ctx: Ctx, kind: FallKind, p: Particle, frame: number, h: number) {
+function drawFalling(ctx: Ctx, kind: FallKind, p: Particle, frame: number) {
   const { x, y, color } = p;
   const turn = (Math.floor(frame / 5 + p.phase) % 4) as 0 | 1 | 2 | 3;
   switch (kind) {
     case "rain":
       dot(ctx, x, y, color, 1, 6);
-      if (y > h - 9) dot(ctx, x - 3, h - 2, color, 7);
       break;
     case "snow":
       dot(ctx, x, y, color, p.phase > 4 ? 2 : 1, p.phase > 4 ? 2 : 1);

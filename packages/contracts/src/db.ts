@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { isDevMode } from "./server.js";
@@ -79,6 +80,8 @@ async function openEmbedded(schema: string): Promise<Db> {
   // Dev dependency of the workspace root; production images do not contain it
   const { PGlite } = await import("@electric-sql/pglite");
   const dir = process.env.DEV_DATA_DIR?.trim();
+  // PGlite creates only the last folder of the path
+  if (dir) fs.mkdirSync(dir, { recursive: true });
   const lite = await PGlite.create({
     dataDir: dir ? path.join(dir, schema) : undefined,
     parsers: { [TIMESTAMPTZ]: toIso },

@@ -109,7 +109,7 @@ export default function PricingPage() {
       setActiveOrder(res.order);
       setSandboxMode(Boolean(res.sandbox_mode));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tạo đơn thanh toán QR.");
+      setError(err instanceof Error ? err.message : t("Không thể tạo đơn thanh toán QR.", "Could not create the QR order."));
     } finally {
       setBusy(null);
     }
@@ -123,10 +123,13 @@ export default function PricingPage() {
       const res = await api.confirmCheckoutOrder(activeOrder.id);
       setActiveOrder(res.order);
       setMsg(
-        `Đã kích hoạt gói ${res.subscription.plan.toUpperCase()} (${res.subscription.billing_cycle === "annual" ? "Theo năm" : "Theo tháng"}).`,
+        t(
+          `Đã kích hoạt gói ${res.subscription.plan.toUpperCase()} (${res.subscription.billing_cycle === "annual" ? "Theo năm" : "Theo tháng"}).`,
+          `${res.subscription.plan.toUpperCase()} is active (${res.subscription.billing_cycle}).`,
+        ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể xác nhận thanh toán.");
+      setError(err instanceof Error ? err.message : t("Không thể xác nhận thanh toán.", "Could not confirm the payment."));
     } finally {
       setConfirming(false);
     }
@@ -134,10 +137,11 @@ export default function PricingPage() {
 
   async function cancelOrder() {
     if (!activeOrder) return;
+    setError(null);
     try {
       await api.cancelCheckoutOrder(activeOrder.id);
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("Không thể hủy đơn.", "Could not cancel the order."));
     }
     setActiveOrder(null);
   }
@@ -343,12 +347,14 @@ export default function PricingPage() {
                   VIETQR // ORDER {activeOrder.id.toUpperCase()}
                 </p>
                 <h3 className="mt-1 font-eurostile text-base font-bold uppercase text-white">
-                  Thanh toán gói {activeOrder.plan.toUpperCase()} ({activeOrder.billing_cycle})
+                  {t("Thanh toán gói", "Pay for")} {activeOrder.plan.toUpperCase()} ({activeOrder.billing_cycle})
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={cancelOrder}
+                // Closing keeps the order: the customer may have paid already
+                onClick={() => setActiveOrder(null)}
+                aria-label={t("Đóng", "Close")}
                 className="border border-white/15 p-1 text-white/60 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -361,8 +367,10 @@ export default function PricingPage() {
                   PAYMENT CONFIRMED
                 </p>
                 <p className="text-sm text-white/80">
-                  Đơn hàng {activeOrder.transfer_code} đã được xác nhận và gói{" "}
-                  <strong>{activeOrder.plan.toUpperCase()}</strong> đã kích hoạt!
+                  {t(
+                    `Đơn hàng ${activeOrder.transfer_code} đã được xác nhận và gói ${activeOrder.plan.toUpperCase()} đã kích hoạt!`,
+                    `Order ${activeOrder.transfer_code} is confirmed and ${activeOrder.plan.toUpperCase()} is active!`,
+                  )}
                 </p>
                 <button
                   type="button"
@@ -372,7 +380,7 @@ export default function PricingPage() {
                   }}
                   className="w-full border border-white bg-white py-2.5 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black"
                 >
-                  Mở Studio Portal
+                  {t("Mở Studio Portal", "Open Studio Portal")}
                 </button>
               </div>
             ) : (
@@ -387,25 +395,25 @@ export default function PricingPage() {
 
                 <div className="space-y-2 border border-white/15 bg-black p-4 font-mono-tech text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-white/50">Ngân hàng</span>
+                    <span className="text-white/50">{t("Ngân hàng", "Bank")}</span>
                     <span className="text-white">{activeOrder.bank_name}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/50">Số tài khoản</span>
+                    <span className="text-white/50">{t("Số tài khoản", "Account number")}</span>
                     <span className="text-white">{activeOrder.bank_account_no}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/50">Chủ tài khoản</span>
+                    <span className="text-white/50">{t("Chủ tài khoản", "Account name")}</span>
                     <span className="text-white">{activeOrder.bank_account_name}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/50">Số tiền</span>
+                    <span className="text-white/50">{t("Số tiền", "Amount")}</span>
                     <span className="text-sm font-bold text-[#10b981]">
                       {activeOrder.amount_vnd.toLocaleString("vi-VN")} đ
                     </span>
                   </div>
                   <div className="flex items-center justify-between border-t border-white/10 pt-2">
-                    <span className="text-white/50">Nội dung CK</span>
+                    <span className="text-white/50">{t("Nội dung CK", "Transfer note")}</span>
                     <button
                       type="button"
                       onClick={() => copyTransferCode(activeOrder.transfer_code)}
@@ -418,6 +426,13 @@ export default function PricingPage() {
                   </div>
                 </div>
 
+                <p className="leading-relaxed text-white/60">
+                  {t(
+                    "Chuyển khoản xong, bạn có thể đóng cửa sổ này. Admin đối chiếu nội dung chuyển khoản rồi kích hoạt gói; xem trạng thái đơn trong Portal → Orders.",
+                    "You can close this window after the transfer. An admin checks the transfer note and activates the plan; follow the order in Portal → Orders.",
+                  )}
+                </p>
+
                 {sandboxMode && (
                   <button
                     type="button"
@@ -425,7 +440,7 @@ export default function PricingPage() {
                     onClick={confirmOrder}
                     className="w-full border border-[#10b981] bg-[#10b981] py-2.5 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:opacity-90 disabled:opacity-40"
                   >
-                    {confirming ? "Đang xác nhận..." : "Xác nhận thanh toán (Dev Sandbox)"}
+                    {confirming ? t("Đang xác nhận...", "Confirming...") : t("Xác nhận thanh toán (Dev Sandbox)", "Confirm payment (Dev Sandbox)")}
                   </button>
                 )}
 
@@ -434,7 +449,7 @@ export default function PricingPage() {
                   onClick={cancelOrder}
                   className="w-full border border-white/20 py-2 font-mono-tech text-[11px] uppercase text-white/60 hover:text-white"
                 >
-                  Hủy đơn hàng
+                  {t("Hủy đơn hàng", "Cancel order")}
                 </button>
               </div>
             )}

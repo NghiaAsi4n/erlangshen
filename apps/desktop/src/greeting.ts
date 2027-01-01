@@ -72,6 +72,8 @@ const SEASONS: Record<string, string[]> = {
   dry: ["mùa nắng, dựng phim gì cho rực rỡ?", "nắng đẹp thế này, kể chuyện gì đây?"],
 };
 
+const NEAR_TET = ["sắp Tết rồi, dựng phim gì đây?", "Tết đến nơi rồi, kể chuyện sum họp nhé?", "cuối năm rồi, dựng phim Tết chưa?"];
+
 const WEATHERS: Record<Weather, string[]> = {
   storm: ["ngoài kia sấm chớp, dựng phim hành động nhé?", "trời đang giông, ở trong dựng phim thôi?"],
   rain: ["trời mưa rồi, dựng phim gì đây?", "mưa thế này hợp phim buồn, nhỉ?"],
@@ -96,6 +98,12 @@ export function holidayOn(date: Date): string | undefined {
   );
 }
 
+/** From New Year, when shops already put Tết decorations up, to the fifteenth of the first lunar month. */
+export function isTetSeason(date: Date): boolean {
+  const { day, month } = lunarDate(date);
+  return (month === 1 && day <= 15) || (month >= 11 && date.getMonth() < 2);
+}
+
 export function timeOf(hour: number): string {
   if (hour < 5 || hour >= 22) return "night";
   if (hour < 11) return "morning";
@@ -117,8 +125,10 @@ function pick<T>(items: T[]): T {
 /** A holiday always wins; otherwise time of day, season and weather have equal odds. */
 export function pickGreeting({ now, name, weather, south }: GreetingContext): string {
   const holiday = holidayOn(now);
+  const beforeTet = isTetSeason(now) && lunarDate(now).month !== 1;
+  const season = beforeTet ? NEAR_TET : SEASONS[seasonOf(now.getMonth() + 1, south)];
   const line = holiday
     ? pick(HOLIDAYS[holiday])
-    : pick(pick([TIMES[timeOf(now.getHours())], SEASONS[seasonOf(now.getMonth() + 1, south)], ...(weather ? [WEATHERS[weather]] : [])]));
+    : pick(pick([TIMES[timeOf(now.getHours())], season, ...(weather ? [WEATHERS[weather]] : [])]));
   return name ? `${name}, ${line}` : line[0].toUpperCase() + line.slice(1);
 }

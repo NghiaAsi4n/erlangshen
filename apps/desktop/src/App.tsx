@@ -4,11 +4,13 @@ import { Film, WifiOff } from "lucide-react";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
 import { Hound } from "./components/Hound";
+import { SeasonScene } from "./components/SeasonScene";
 import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
 import { exportRefusal, isOlderVersion, readIntent, sceneDialogue, withUniqueIds } from "./studio";
+import { sceneOn } from "./scene";
 import type {
   ArtifactTab,
   ChatMessage,
@@ -1083,6 +1085,7 @@ export function App() {
     () => pickGreeting({ now: new Date(), name: userLabel?.split("@")[0], weather, south }),
     [activeChat.id, userLabel, weather, south],
   );
+  const scene = useMemo(() => sceneOn(new Date(), south), [activeChat.id, south]);
 
   const composer = (
     <Composer
@@ -1169,17 +1172,17 @@ export function App() {
           )}
 
           {isEmptyChat ? (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
-              <div className="w-full max-w-[680px]">
-                <div className="mb-16 px-4 text-center">
-                  <h1 className="font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
+            <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
+              <SeasonScene scene={scene} />
+              <div className="relative w-full max-w-[680px]">
+                {/* The greeting stays centred; the hound has the free space to its right */}
+                <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)]">
+                  <h1 className="col-start-2 pb-6 text-center font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
                     {greeting}
                   </h1>
-                </div>
-                <div className="relative">
                   <Hound />
-                  {composer}
                 </div>
+                {composer}
               </div>
             </div>
           ) : (

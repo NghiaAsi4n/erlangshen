@@ -62,29 +62,21 @@ export default function AdminPage() {
     loadAll();
   }, [router]);
 
-  async function toggleBan(hwid: string) {
-    if (bannedHwids.includes(hwid)) {
-      await api.adminUnbanHwid(hwid);
-    } else {
-      await api.adminBanHwid(hwid);
+  async function run(action: Promise<unknown>) {
+    setError(null);
+    try {
+      await action;
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thực hiện được");
     }
-    await loadAll();
   }
 
-  async function approveOrder(id: string) {
-    await api.adminApproveOrder(id);
-    await loadAll();
-  }
-
-  async function markContactReplied(id: string) {
-    await api.adminUpdateContact(id, "replied");
-    await loadAll();
-  }
-
-  async function resolveFeedback(id: string) {
-    await api.adminUpdateFeedback(id, "resolved");
-    await loadAll();
-  }
+  const toggleBan = (hwid: string) =>
+    run(bannedHwids.includes(hwid) ? api.adminUnbanHwid(hwid) : api.adminBanHwid(hwid));
+  const approveOrder = (id: string) => run(api.adminApproveOrder(id));
+  const markContactReplied = (id: string) => run(api.adminUpdateContact(id, "replied"));
+  const resolveFeedback = (id: string) => run(api.adminUpdateFeedback(id, "resolved"));
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
@@ -263,6 +255,14 @@ export default function AdminPage() {
                     {f.subject}
                   </div>
                   <p className="mt-1 text-white/60">{f.message}</p>
+                  {f.email && <p className="mt-1 font-mono-tech text-[11px] text-white/50">{f.email}</p>}
+                  {f.attachment_data_url && (
+                    <img
+                      src={f.attachment_data_url}
+                      alt={f.attachment_name ?? "Ảnh đính kèm"}
+                      className="mt-2 max-h-64 border border-white/15"
+                    />
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono-tech text-[10px] uppercase text-white/50">{f.status}</span>

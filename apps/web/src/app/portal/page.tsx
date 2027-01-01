@@ -22,7 +22,8 @@ type TabId = "overview" | "devices" | "orders" | "sessions" | "settings";
 
 export default function PortalPage() {
   const router = useRouter();
-  const { setLang, t } = useLang();
+  const { lang, setLang, t } = useLang();
+  const locale = lang === "vi" ? "vi-VN" : "en-US";
   const [tab, setTab] = useState<TabId>("overview");
   const [user, setUser] = useState<UserProfile | null>(null);
   const [sub, setSub] = useState<SubscriptionRecord | null>(null);
@@ -49,7 +50,7 @@ export default function PortalPage() {
       setOrders(ordRes.items);
       setSessions(sesRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải dữ liệu Portal");
+      setError(err instanceof Error ? err.message : t("Không thể tải dữ liệu Portal", "Could not load the portal"));
     }
   }
 
@@ -61,24 +62,30 @@ export default function PortalPage() {
     loadAll();
   }, [router]);
 
-  async function revokeDevice(id: string) {
-    await api.revokeDevice(id);
-    await loadAll();
+  async function run(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("Không thực hiện được", "That did not work"));
+    }
   }
 
-  async function revokeSession(session_id?: string, revoke_others?: boolean) {
-    await api.revokeSession({ session_id, revoke_others });
-    await loadAll();
-  }
+  const revokeDevice = (id: string) => run(() => api.revokeDevice(id).then(loadAll));
 
-  async function savePrefs(patch: { preferred_lang?: LangCode; workspace_mode?: WorkspaceMode }) {
-    setSaveMsg(null);
-    const res = await api.updatePreferences(patch);
-    setUser(res.user);
-    updateStoredUser(res.user);
-    if (patch.preferred_lang) setLang(patch.preferred_lang);
-    setSaveMsg(t("Đã lưu tùy chọn tài khoản.", "Account preferences saved."));
-  }
+  const revokeSession = (session_id?: string, revoke_others?: boolean) =>
+    run(() => api.revokeSession({ session_id, revoke_others }).then(loadAll));
+
+  const savePrefs = (patch: { preferred_lang?: LangCode; workspace_mode?: WorkspaceMode }) =>
+    run(async () => {
+      setSaveMsg(null);
+      const res = await api.updatePreferences(patch);
+      setUser(res.user);
+      updateStoredUser(res.user);
+      if (patch.preferred_lang) setLang(patch.preferred_lang);
+      const saved = patch.preferred_lang ?? lang;
+      setSaveMsg(saved === "vi" ? "Đã lưu tùy chọn tài khoản." : "Account preferences saved.");
+    });
 
   async function handleLogout() {
     await api.logout();
@@ -118,25 +125,25 @@ export default function PortalPage() {
             className="inline-flex items-center gap-2 border border-white/25 px-4 py-2 font-mono-tech text-xs uppercase text-white/75 hover:border-white hover:text-white"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Đăng xuất
+            {t("Đăng xuất", "Sign out")}
           </button>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="mt-8 flex flex-wrap gap-2">
-        {TABS.map((t) => (
+        {TABS.map((item) => (
           <button
-            key={t.id}
+            key={item.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => setTab(item.id)}
             className={`border px-4 py-2 font-eurostile text-xs font-semibold uppercase tracking-[0.14em] transition ${
-              tab === t.id
+              tab === item.id
                 ? "border-white bg-white text-black"
                 : "border-white/20 bg-black text-white/70 hover:border-white/50"
             }`}
           >
-            {t.label}
+            {item.label}
           </button>
         ))}
       </div>
@@ -160,7 +167,7 @@ export default function PortalPage() {
                 {sub?.max_workstations ?? 0} workstations · {sub?.billing_cycle ?? "monthly"}
               </p>
               <Link href="/pricing" className="mt-4 inline-block font-mono-tech text-xs text-white underline underline-offset-4">
-                Nâng cấp / Gia hạn →
+                {t("Nâng cấp / Gia hạn →", "Upgrade / Renew →")}
               </Link>
             </div>
 
@@ -172,7 +179,7 @@ export default function PortalPage() {
               <div className="mt-3 font-mono-tech text-2xl font-bold text-white">
                 {sub ? `${sub.used_quota_credits} / ${sub.monthly_quota_credits}` : "0 / 0"}
               </div>
-              <p className="mt-1 text-xs text-white/55">Credits đã dùng trong chu kỳ tháng</p>
+              <p className="mt-1 text-xs text-white/55">{t("Credits đã dùng trong chu kỳ tháng", "Credits used this month")}</p>
             </div>
 
             <div className="border border-white/20 bg-[#050505] p-6">
@@ -183,7 +190,7 @@ export default function PortalPage() {
               <div className="mt-3 font-mono-tech text-2xl font-bold uppercase text-white">
                 {user?.workspace_mode ?? "personal"}
               </div>
-              <p className="mt-1 text-xs text-white/55">{sessions.length} phiên đang hoạt động</p>
+              <p className="mt-1 text-xs text-white/55">{sessions.length} {t("phiên đang hoạt động", "active sessions")}</p>
             </div>
           </div>
 
@@ -218,12 +225,12 @@ export default function PortalPage() {
               Licensed Desktop Devices (HWID)
             </h2>
             <Link href="/download" className="font-mono-tech text-xs text-white underline underline-offset-4">
-              Tải Desktop App
+              {t("Tải Desktop App", "Get the desktop app")}
             </Link>
           </div>
           <div className="divide-y divide-white/10">
             {devices.length === 0 ? (
-              <p className="py-6 text-xs text-white/50">Chưa có thiết bị Desktop nào được ghép nối.</p>
+              <p className="py-6 text-xs text-white/50">{t("Chưa có thiết bị Desktop nào được ghép nối.", "No desktop has been paired yet.")}</p>
             ) : (
               devices.map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center justify-between gap-4 py-4 text-xs">
@@ -245,7 +252,7 @@ export default function PortalPage() {
                     </span>
                     {d.status === "active" && (
                       <button type="button" onClick={() => revokeDevice(d.id)} className="text-red-300 hover:underline">
-                        Thu hồi
+                        {t("Thu hồi", "Revoke")}
                       </button>
                     )}
                   </div>
@@ -259,14 +266,14 @@ export default function PortalPage() {
       {tab === "orders" && (
         <section className="mt-8 border border-white/20 bg-[#050505] p-6">
           <div className="flex items-center justify-between border-b border-white/15 pb-4">
-            <h2 className="font-eurostile text-sm font-semibold uppercase text-white">Lịch sử đơn hàng VietQR</h2>
+            <h2 className="font-eurostile text-sm font-semibold uppercase text-white">{t("Lịch sử đơn hàng VietQR", "VietQR orders")}</h2>
             <Link href="/pricing" className="font-mono-tech text-xs text-white underline underline-offset-4">
-              Tạo đơn mới
+              {t("Tạo đơn mới", "New order")}
             </Link>
           </div>
           <div className="divide-y divide-white/10 text-xs">
             {orders.length === 0 ? (
-              <p className="py-6 text-white/50">Chưa có đơn hàng thanh toán nào.</p>
+              <p className="py-6 text-white/50">{t("Chưa có đơn hàng thanh toán nào.", "No orders yet.")}</p>
             ) : (
               orders.map((o) => (
                 <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -275,7 +282,7 @@ export default function PortalPage() {
                       {o.transfer_code} · {o.plan.toUpperCase()} ({o.billing_cycle})
                     </div>
                     <div className="font-mono-tech text-[11px] text-white/50">
-                      {o.amount_vnd.toLocaleString("vi-VN")} đ · {new Date(o.created_at).toLocaleString("vi-VN")}
+                      {o.amount_vnd.toLocaleString(locale)} đ · {new Date(o.created_at).toLocaleString(locale)}
                     </div>
                   </div>
                   <span
@@ -301,7 +308,7 @@ export default function PortalPage() {
               onClick={() => revokeSession(undefined, true)}
               className="border border-red-400/40 px-3 py-1.5 font-mono-tech text-[11px] uppercase text-red-300 hover:bg-red-500/10"
             >
-              Đăng xuất phiên khác
+              {t("Đăng xuất phiên khác", "Sign out other sessions")}
             </button>
           </div>
           <div className="divide-y divide-white/10 text-xs">
@@ -317,12 +324,12 @@ export default function PortalPage() {
                     )}
                   </div>
                   <div className="font-mono-tech text-[11px] text-white/50">
-                    IP: {s.ip_address} · Active: {new Date(s.last_active_at).toLocaleString("vi-VN")}
+                    IP: {s.ip_address} · Active: {new Date(s.last_active_at).toLocaleString(locale)}
                   </div>
                 </div>
                 {!s.is_current && (
                   <button type="button" onClick={() => revokeSession(s.id)} className="text-red-300 hover:underline">
-                    Thu hồi
+                    {t("Thu hồi", "Revoke")}
                   </button>
                 )}
               </div>
@@ -338,7 +345,7 @@ export default function PortalPage() {
             Account Preferences
           </h2>
           <div>
-            <label className="mb-2 block font-mono-tech text-[11px] uppercase text-white/55">Ngôn ngữ</label>
+            <label className="mb-2 block font-mono-tech text-[11px] uppercase text-white/55">{t("Ngôn ngữ", "Language")}</label>
             <div className="flex gap-2">
               {(["vi", "en"] as const).map((l) => (
                 <button

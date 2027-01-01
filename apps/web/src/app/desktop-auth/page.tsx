@@ -5,15 +5,17 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Laptop } from "lucide-react";
 import { api, getAccessToken } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 function DesktopAuthInner() {
   const params = useSearchParams();
+  const { t } = useLang();
   const flowId = (params.get("flow") ?? params.get("desktop_flow") ?? "").trim();
 
   const [flow, setFlow] = useState<{ device_name: string; platform: string; hwid: string; status: string } | null>(
     null,
   );
-  const [done, setDone] = useState(false);
+  const [answer, setAnswer] = useState<"approved" | "denied" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isLoggedIn = Boolean(getAccessToken());
 
@@ -22,16 +24,16 @@ function DesktopAuthInner() {
     api
       .getDesktopFlow(flowId)
       .then((res) => setFlow(res.flow))
-      .catch((err) => setError(err instanceof Error ? err.message : "Không tìm thấy phiên desktop"));
+      .catch((err) => setError(err instanceof Error ? err.message : t("Không tìm thấy phiên desktop", "Desktop request not found")));
   }, [flowId]);
 
   async function onAuthorize(approve: boolean) {
     setError(null);
     try {
       await api.authorizeDesktopFlow(flowId, approve);
-      setDone(true);
+      setAnswer(approve ? "approved" : "denied");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ủy quyền thất bại");
+      setError(err instanceof Error ? err.message : t("Ủy quyền thất bại", "Could not save your answer"));
     }
   }
 
@@ -45,26 +47,30 @@ function DesktopAuthInner() {
           DESKTOP PAIRING // HWID
         </p>
         <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">
-          Ghép nối Desktop
+          {t("Ghép nối Desktop", "Pair Desktop")}
         </h1>
 
         {!flowId ? (
           <p className="mt-4 text-xs leading-relaxed text-white/60">
-            Hãy bấm nút đăng nhập từ ứng dụng Erlang Shen Desktop để khởi tạo phiên kết nối (`?flow=...`).
+            {t("Hãy bấm đăng nhập trong ứng dụng Erlang Shen Desktop để bắt đầu.", "Start by signing in from the Erlang Shen Desktop app.")}
           </p>
-        ) : done ? (
+        ) : answer === "denied" ? (
+          <p role="status" className="mt-6 border border-white/20 p-5 text-sm text-white/75">
+            {t("Đã từ chối. Ứng dụng desktop không được đăng nhập vào tài khoản của bạn.", "Denied. The desktop app was not signed in to your account.")}
+          </p>
+        ) : answer === "approved" ? (
           <div className="mt-6 space-y-2 border border-[#10b981]/40 bg-[#10b981]/10 p-5 text-[#10b981]">
             <CheckCircle2 className="mx-auto h-7 w-7" />
-            <p className="text-sm font-medium">Đã xác nhận! Bạn có thể quay lại ứng dụng Erlang Shen Desktop.</p>
+            <p className="text-sm font-medium">{t("Đã xác nhận! Bạn có thể quay lại ứng dụng Erlang Shen Desktop.", "Approved! You can return to Erlang Shen Desktop.")}</p>
           </div>
         ) : !isLoggedIn ? (
           <div className="mt-6">
-            <p className="text-xs text-white/60">Đăng nhập tài khoản Web Portal trước khi ủy quyền thiết bị.</p>
+            <p className="text-xs text-white/60">{t("Hãy đăng nhập trước khi cho phép thiết bị này.", "Sign in before approving this device.")}</p>
             <Link
               href={`/login?next=${encodeURIComponent(`/desktop-auth?flow=${flowId}`)}`}
               className="mt-5 inline-flex border border-white bg-white px-6 py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black"
             >
-              Đăng nhập để tiếp tục
+              {t("Đăng nhập để tiếp tục", "Sign in to continue")}
             </Link>
           </div>
         ) : flow ? (
@@ -81,14 +87,14 @@ function DesktopAuthInner() {
                 onClick={() => onAuthorize(false)}
                 className="flex-1 border border-white/25 py-3 font-eurostile text-xs font-semibold uppercase tracking-[0.16em] text-white/70 hover:border-white hover:text-white"
               >
-                Từ chối
+                {t("Từ chối", "Deny")}
               </button>
               <button
                 type="button"
                 onClick={() => onAuthorize(true)}
                 className="flex-1 border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.16em] text-black hover:bg-neutral-200"
               >
-                Cho phép
+                {t("Cho phép", "Allow")}
               </button>
             </div>
           </div>

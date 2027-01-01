@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { artPixel, branch, cloud, dot, flyer, ground, hanging, skyBody, type Ctx } from "../pixelArt";
-import type { FallKind, Scene } from "../scene";
+import { DROP_FRAMES, artPixel, branch, cloud, dot, drop, flyer, ground, hanging, skyBody, type Ctx } from "../pixelArt";
+import type { DropKind, FallKind, Scene } from "../scene";
 
 const FRAMES_PER_SEC = 15;
 
@@ -11,6 +11,12 @@ interface Particle {
   vy: number;
   phase: number;
   color: string;
+}
+
+interface Drop extends Omit<Particle, "color"> {
+  kind: DropKind;
+  /** Frames spent lying on the ground. */
+  rested: number;
 }
 
 interface Spark extends Particle {
@@ -77,6 +83,8 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
   const clouds = scene.clouds ? [cloud(true), cloud(false)] : [];
   const plants = scene.ground?.map((kind, i) => ground(kind, scene.grass, i + 3));
   const flyers = scene.flyers && ["#f08a5d", "#7fa8dc", "#e9a520"].map((color) => flyer(scene.flyers!, color));
+  const dropFrames = new Map(scene.drops?.kinds.map((kind) => [kind, drop(kind)]));
+  const drops: Drop[] = [];
   const falling: Particle[] = [];
   let sparks: Spark[] = [];
 
@@ -115,6 +123,29 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
       ctx.drawImage(wings[(frame >> 1) % 2], Math.round(x), Math.round(scene.flyers === "bat" ? y - h * 0.4 : y));
     });
 
+    if (scene.firecrackers) {
+      sparks.push(...drawFirecrackers(ctx, t, Math.round(w * 0.235), h));
+      sparks.push(...drawFirecrackers(ctx, t + 9, Math.round(w * 0.775), h));
+      if (!scene.fireworks) sparks = stepSparks(ctx, sparks);
+    }
+
+    if (scene.drops) {
+      const { kinds, count } = scene.drops;
+      while (drops.length < count) drops.push(spawnDrop(kinds, w, h, true));
+      drops.forEach((d, i) => {
+        const image = dropFrames.get(d.kind)![Math.floor(d.phase) % DROP_FRAMES];
+        const floor = h - image.height / 2 - 4;
+        if (d.y < floor) {
+          d.y += d.vy;
+          d.x += Math.sin(t * 1.1 + i) * 0.4;
+          d.phase += d.vx;
+        } else if (++d.rested > FRAMES_PER_SEC * 5) drops[i] = spawnDrop(kinds, w, h, false);
+        // Blink away like an item in an old video game
+        if (d.rested < FRAMES_PER_SEC * 4 || frame % 4 < 2)
+          ctx.drawImage(image, Math.round(d.x - image.width / 2), Math.round(d.y - image.height / 2));
+      });
+    }
+
     if (scene.fall) {
       const { kind, colors, count } = scene.fall;
       while (falling.length < count) falling.push(spawn(kind, colors, w, h, true));
@@ -126,6 +157,58 @@ function createPainter(scene: Scene): (ctx: Ctx, frame: number) => void {
       });
     }
   };
+}
+
+function spawnDrop(kinds: DropKind[], w: number, h: number, anywhere: boolean): Drop {
+  const r = Math.random;
+  return {
+    kind: kinds[Math.floor(r() * kinds.length)],
+    x: 12 + r() * (w - 24),
+    // Spread the first ones out above the window too, so that they do not all land together
+    y: anywhere ? r() * h * 1.6 - h * 0.8 : -12 - r() * h * 0.5,
+    vx: 0.2 + r() * 0.25,
+    vy: 0.9 + r() * 0.8,
+    phase: r() * DROP_FRAMES,
+    rested: 0,
+  };
+}
+
+/** A string of firecrackers that burns from the bottom up, then a new one drops in. Returns the scraps of paper. */
+function drawFirecrackers(ctx: Ctx, t: number, x: number, h: number): Spark[] {
+  const full = Math.min(15, Math.floor(h / 26));
+  const now = t % 18;
+  const left = now < 5 ? full : Math.ceil(full * (1 - (now - 5) / 9));
+  if (left <= 0) return [];
+  const offset = now < 0.6 ? Math.round((now / 0.6 - 1) * full * 5) : 0;
+  const end = 10 + left * 5 + offset;
+  dot(ctx, x, 0, "#d99a2b", 1, Math.max(0, end));
+  for (let i = 0; i < left; i++) {
+    const y = 10 + i * 5 + offset;
+    const sway = Math.round(Math.sin(t * 1.4 + i * 0.12) * (i / full) * 2);
+    for (const side of [-5, 1]) {
+      const lower = side > 0 ? 2 : 0;
+      dot(ctx, x + side + sway, y + lower, "#dc3d2c", 5, 3);
+      dot(ctx, x + side + sway, y + lower, "#f58a74", 3);
+      dot(ctx, x + side + sway + (side < 0 ? 0 : 4), y + lower, "#fbd978", 1, 3);
+    }
+  }
+  if (now < 5) return [];
+
+  const burst = Math.floor(t * FRAMES_PER_SEC) % 3;
+  const reach = [7, 5, 3][burst];
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2 + burst;
+    for (let r = 2; r <= reach; r++) dot(ctx, x + Math.cos(angle) * r, end + Math.sin(angle) * r, r < 4 ? "#fff1b0" : "#f0a030");
+  }
+  return Array.from({ length: 2 }, () => ({
+    x,
+    y: end,
+    vx: (Math.random() - 0.5) * 5,
+    vy: (Math.random() - 0.7) * 3,
+    phase: 0,
+    color: Math.random() < 0.7 ? "#dc3d2c" : "#fbd14b",
+    life: 18 + Math.random() * 16,
+  }));
 }
 
 /** Each column moves a little more the further it is from the trunk. */
@@ -145,7 +228,7 @@ function drawBranch(ctx: Ctx, image: HTMLCanvasElement, t: number, w: number, mi
 
 function drawHanging(ctx: Ctx, kind: string, image: HTMLCanvasElement | undefined, t: number, w: number) {
   if (image) {
-    for (const [at, drop, phase] of [[0.16, 104, 0], [0.3, 46, 1.4], [0.7, 42, 2.3], [0.85, 110, 0.8]]) {
+    for (const [at, drop, phase] of [[0.16, 104, 0], [0.31, 46, 1.4], [0.69, 42, 2.3], [0.85, 110, 0.8]]) {
       const swing = Math.sin(t * 1.2 + phase) * 4;
       const total = drop + image.height;
       const x = Math.round(w * at);
@@ -248,6 +331,10 @@ function stepFireworks(ctx: Ctx, sparks: Spark[], frame: number, w: number, h: n
       });
     }
   }
+  return stepSparks(ctx, sparks);
+}
+
+function stepSparks(ctx: Ctx, sparks: Spark[]): Spark[] {
   for (const s of sparks) {
     dot(ctx, s.x, s.y, s.color, s.life > 14 ? 2 : 1, s.life > 14 ? 2 : 1);
     if (s.life > 8) dot(ctx, s.x - s.vx * 1.6, s.y - s.vy * 1.6, s.color);

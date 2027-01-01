@@ -5,6 +5,8 @@ export type FallKind = "petals" | "leaves" | "snow" | "rain" | "hearts" | "ballo
 export type HangKind = "lantern" | "star" | "lights" | "flags";
 export type GroundKind = "kumquat" | "banhChung" | "grass" | "pine" | "pumpkin" | "lotus";
 
+export type DropKind = "luckyMoney" | "coin" | "ingot" | "gift" | "candyCane" | "candy" | "mooncake" | "goldStar";
+
 export interface Scene {
   /** Blossom or leaf colours of the branches in the top corners: petal, shade, heart. */
   branches?: { left: string[]; right: string[] };
@@ -14,6 +16,9 @@ export interface Scene {
   ground?: [GroundKind, GroundKind];
   grass?: string[];
   fall?: { kind: FallKind; colors: string[]; count: number };
+  /** Things that tumble down and lie on the bottom edge for a while. */
+  drops?: { kinds: DropKind[]; count: number };
+  firecrackers?: boolean;
   flyers?: "butterfly" | "bat";
   fireworks?: boolean;
 }
@@ -32,7 +37,9 @@ const SCENES = {
     branches: { left: PEACH, right: APRICOT },
     hang: "lantern",
     ground: ["kumquat", "banhChung"],
-    fall: { kind: "petals", colors: ["#f6a5b8", "#e46c8c", "#fbd14b"], count: 48 },
+    fall: { kind: "petals", colors: ["#f6a5b8", "#e46c8c", "#fbd14b"], count: 36 },
+    drops: { kinds: ["luckyMoney", "luckyMoney", "luckyMoney", "coin", "coin", "ingot"], count: 32 },
+    firecrackers: true,
   },
   spring: {
     branches: { left: PEACH, right: PEACH },
@@ -80,6 +87,7 @@ const SCENES = {
   christmas: {
     hang: "lights",
     ground: ["pine", "pine"],
+    drops: { kinds: ["gift", "candyCane"], count: 10 },
     grass: FROST,
     fall: { kind: "snow", colors: ["#c9d8ea", "#b4c8de"], count: 60 },
   },
@@ -90,6 +98,7 @@ const SCENES = {
     ground: ["lotus", "grass"],
     grass: GREEN,
     fall: { kind: "petals", colors: ["#f7d774"], count: 8 },
+    drops: { kinds: ["mooncake"], count: 8 },
   },
   vuLan: {
     sky: "moon",
@@ -104,6 +113,7 @@ const SCENES = {
     grass: GOLDEN,
     flyers: "bat",
     fall: { kind: "leaves", colors: ["#eb9a3c", "#a8431d"], count: 12 },
+    drops: { kinds: ["candy"], count: 10 },
   },
   love: {
     branches: { left: PEACH, right: PEACH },
@@ -115,6 +125,7 @@ const SCENES = {
     hang: "flags",
     clouds: true,
     ground: ["lotus", "lotus"],
+    drops: { kinds: ["goldStar"], count: 12 },
     fireworks: true,
   },
   children: {

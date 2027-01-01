@@ -1,4 +1,4 @@
-import type { GroundKind, HangKind } from "./scene";
+import type { DropKind, GroundKind, HangKind } from "./scene";
 
 /**
  * CSS size of one art pixel. It covers a whole number of screen pixels at any display scale;
@@ -346,4 +346,88 @@ export function flyer(kind: "butterfly" | "bat", color: string): HTMLCanvasEleme
   const rows = kind === "bat" ? BAT : BUTTERFLY;
   const palette: Record<string, string> = kind === "bat" ? { k: "#4a4260" } : { p: color, P: color, y: "#fff1b0", s: "#c26a4a", k: "#4b3229" };
   return rows.map((r) => sprite(r, palette));
+}
+
+const DROPS: Record<DropKind, { rows: string[]; palette: Record<string, string>; flips: boolean }> = {
+  luckyMoney: {
+    rows: [
+      "ddddddddddd",
+      "drrrrrrrrrd",
+      "dyrrrrrrryd",
+      "dryrrrrryrd",
+      "drryyyyyrrd",
+      "drrryYyrrrd",
+      "drryYdYyrrd",
+      "drryddYyrrd",
+      "drryYdYyrrd",
+      "drrryYyrrrd",
+      "drrrryrrrrd",
+      "drrrrrrrrrd",
+      "drryyyyyrrd",
+      "drrrrrrrrrd",
+      "ddddddddddd",
+    ],
+    palette: { d: "#a82a20", r: "#dc3d2c", y: "#e9a520", Y: "#fbd978" },
+    flips: false,
+  },
+  coin: {
+    rows: ["..ggggg..", ".gyyyyyg.", "gyYggggyg", "gyYg.ggyg", "gyg...gyg", "gygg.ggyg", "gyyggggyg", ".gyyyyyg.", "..ggggg.."],
+    palette: { g: "#c98a1e", y: "#f7c63f", Y: "#fff1b0" },
+    flips: true,
+  },
+  ingot: {
+    rows: ["....yYYy....", "...yYYYyy...", "g..yyyyyy..g", "ygggggggggyg", "yyyyyyyyyyyg", ".yYYyyyyyyg.", "..yyyyyyyg..", "...gggggg..."],
+    palette: { g: "#c98a1e", y: "#f7c63f", Y: "#fff1b0" },
+    flips: false,
+  },
+  gift: {
+    rows: ["..yy...yy..", "..y.y.y.y..", "...yyyyy...", "rrrrryrrrrr", "rhrrryrrrrd", "ddddgygdddd", "rrrrryrrrrd", "rhrrryrrrrd", "rhrrryrrrrd", "rrrrryrrrrd", "ddddgygdddd"],
+    palette: { r: "#dc3d2c", d: "#a82a20", h: "#f58a74", y: "#fbd14b", g: "#c98a1e" },
+    flips: false,
+  },
+  candyCane: {
+    rows: ["..rrww..", ".wwrrww.", ".ww..rr.", ".rr..rr.", ".rr..ww.", ".....ww.", ".....rr.", ".....rr.", ".....ww.", ".....ww.", ".....rr.", ".....rr."],
+    palette: { r: "#dc3d2c", w: "#f3d5d0" },
+    flips: false,
+  },
+  candy: {
+    rows: ["p....ooo....p", "pp.oowwooo.pp", "ppooowwooowpp", "pp.oooowwo.pp", "p....ooo....p"],
+    palette: { p: "#8a5fb0", o: "#ea8530", w: "#ffe0a0" },
+    flips: false,
+  },
+  mooncake: {
+    rows: ["..dbdbdbd..", ".dbbbbbbbd.", "dbbdbbbdbbd", "bbdbbdbbdbb", "dbbbdYdbbbd", "bbdbYYYbdbb", "dbbbdYdbbbd", "bbdbbdbbdbb", "dbbdbbbdbbd", ".dbbbbbbbd.", "..dbdbdbd.."],
+    palette: { d: "#a8642a", b: "#dd9a4c", Y: "#fbd978" },
+    flips: false,
+  },
+  goldStar: {
+    rows: [".....y.....", ".....y.....", "....yYy....", "....yYy....", "yyyyYYYyyyy", ".yyYYYYyyy.", "..yyYYyyy..", "..yyyyyyy..", "..yyy.yyy..", ".yyy...yyy.", ".y.......y."],
+    palette: { y: "#f0b429", Y: "#fbdc7a" },
+    flips: true,
+  },
+};
+
+export const DROP_FRAMES = 12;
+
+/** A falling thing in every position of its tumble. Flat ones turn edge-on, the others rock from side to side. */
+export function drop(kind: DropKind): HTMLCanvasElement[] {
+  const { rows, palette, flips } = DROPS[kind];
+  const [w, h] = [rows[0].length, rows.length];
+  const size = Math.ceil(Math.hypot(w, h)) | 1;
+  const middle = (size - 1) / 2;
+  return Array.from({ length: DROP_FRAMES }, (_, i) => {
+    const turn = (i / DROP_FRAMES) * Math.PI * 2;
+    const angle = flips ? 0.15 : Math.sin(turn) * 0.5;
+    const squash = flips ? Math.max(0.2, Math.abs(Math.cos(turn))) : 1;
+    return sheet(size, size, (ctx) => {
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) {
+          const [dx, dy] = [(x - middle) / squash, y - middle];
+          const u = Math.round(dx * Math.cos(angle) + dy * Math.sin(angle) + (w - 1) / 2);
+          const v = Math.round(dy * Math.cos(angle) - dx * Math.sin(angle) + (h - 1) / 2);
+          const color = palette[rows[v]?.[u]];
+          if (color) dot(ctx, x, y, color);
+        }
+    });
+  });
 }

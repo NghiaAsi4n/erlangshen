@@ -65,3 +65,29 @@ aside nav input:focus-visible {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 0, 0, 0.28);
 }
+
+.hound {
+  background-size: 1200% 200%;
+  image-rendering: pixelated;
+  animation: hound 1.44s steps(12, jump-none) infinite;
+}
+
+.hound-running {
+  background-position-y: 100%;
+  animation-duration: 0.72s;
+}
+
+@keyframes hound {
+  from {
+    background-position-x: 0%;
+  }
+  to {
+    background-position-x: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hound {
+    animation: none;
+  }
+}

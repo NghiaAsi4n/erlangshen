@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Film, WifiOff } from "lucide-react";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
@@ -6,6 +6,7 @@ import { Hound } from "./components/Hound";
 import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
+import { pickGreeting } from "./greeting";
 import type {
   ArtifactTab,
   ChatMessage,
@@ -17,6 +18,7 @@ import type {
   StudioProject,
   VoiceOption,
 } from "./types";
+import { WEATHER_CITIES, fetchWeather, type Weather, type WeatherCity } from "./weather";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080/api/v1";
 const WEB_BASE = import.meta.env.VITE_WEB_URL || "http://localhost:3000";
@@ -56,6 +58,7 @@ const PROJECTS_STORAGE_KEY = "erlangshen_desktop_projects_v1";
 const TOKEN_STORAGE_KEY = "erlangshen_desktop_token";
 const REFRESH_STORAGE_KEY = "erlangshen_desktop_refresh_token";
 const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
+const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
 
 const DEFAULT_VOICES: VoiceOption[] = [
   { id: "hn_male_phuthang_news_48k-fhg", name: "Vbee — Phú Thăng (Hà Nội · Nam)", lang: "vi", provider: "vbee" },
@@ -175,6 +178,28 @@ export function App() {
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const activeChat = activeProject.chats.find((c) => c.id === activeChatId) ?? activeProject.chats[0];
+
+  // Weather only flavours the greeting, and is looked up only once the user has picked a city
+  const [weatherCity, setWeatherCity] = useState<WeatherCity | null>(() => {
+    const saved = localStorage.getItem(WEATHER_CITY_STORAGE_KEY);
+    return saved !== null && saved in WEATHER_CITIES ? (saved as WeatherCity) : null;
+  });
+  const [weather, setWeather] = useState<Weather>();
+  useEffect(() => {
+    if (!weatherCity) return;
+    let current = true;
+    const load = () =>
+      fetchWeather(weatherCity).then(
+        (w) => current && setWeather(w),
+        () => current && setWeather(undefined),
+      );
+    load();
+    const timer = window.setInterval(load, 30 * 60_000);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [weatherCity]);
 
   // Back / forward through the chats opened in this session
   const [history, setHistory] = useState({
@@ -330,7 +355,6 @@ export function App() {
       fetchEntitlements();
     }
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -530,6 +554,13 @@ export function App() {
     } catch {
       // ignore invalid JSON
     }
+  }
+
+  function changeWeatherCity(city: WeatherCity | null) {
+    if (city) localStorage.setItem(WEATHER_CITY_STORAGE_KEY, city);
+    else localStorage.removeItem(WEATHER_CITY_STORAGE_KEY);
+    setWeather(undefined);
+    setWeatherCity(city);
   }
 
   function openStudio(tab: ArtifactTab) {
@@ -860,7 +891,12 @@ export function App() {
   }
 
   const isEmptyChat = activeChat.messages.length === 0;
-  const greetingName = userLabel?.split("@")[0];
+  const south = weatherCity !== null && WEATHER_CITIES[weatherCity].south;
+  // A new line for each chat, not for each render
+  const greeting = useMemo(
+    () => pickGreeting({ now: new Date(), name: userLabel?.split("@")[0], weather, south }),
+    [activeChat.id, userLabel, weather, south],
+  );
 
   const composer = (
     <Composer
@@ -923,6 +959,8 @@ export function App() {
             quotaLabel={quotaLabel}
             authStatus={authStatus}
             hwid={hwid}
+            weatherCity={weatherCity}
+            onChangeWeatherCity={changeWeatherCity}
             apiBase={API_BASE}
             onSelectChat={handleSelectChat}
             onNewChat={handleNewChat}
@@ -947,13 +985,15 @@ export function App() {
           {isEmptyChat ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
               <div className="w-full max-w-[680px]">
-                <div className="relative mb-6 px-16 text-center">
+                <div className="mb-16 px-4 text-center">
                   <h1 className="font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
-                    {greetingName ? `${greetingName}, hôm nay dựng phim gì?` : "Hôm nay dựng thước phim nào?"}
+                    {greeting}
                   </h1>
-                  <Hound className="absolute right-5 -bottom-6 h-8" />
                 </div>
-                {composer}
+                <div className="relative">
+                  <Hound />
+                  {composer}
+                </div>
               </div>
             </div>
           ) : (

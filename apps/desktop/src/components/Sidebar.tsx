@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { EngineCapabilities, StudioProject } from "../types";
+import { WEATHER_CITIES, type WeatherCity } from "../weather";
 import { Menu, MenuDivider, MenuHeading, MenuItem } from "./Menu";
 
 const CURRENT_APP_VERSION = "0.1.0";
@@ -39,6 +40,7 @@ interface SidebarProps {
   quotaLabel: string | null;
   authStatus: string | null;
   hwid: string;
+  weatherCity: WeatherCity | null;
   apiBase: string;
   onSelectChat: (projectId: string, chatId: string) => void;
   onNewChat: () => void;
@@ -49,6 +51,7 @@ interface SidebarProps {
   onDesktopLogin: () => void;
   onSignOut: () => void;
   onRefreshEngine: () => void;
+  onChangeWeatherCity: (city: WeatherCity | null) => void;
 }
 
 const ROW = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-ink hover:bg-hover";
@@ -83,6 +86,7 @@ export function Sidebar({
   quotaLabel,
   authStatus,
   hwid,
+  weatherCity,
   apiBase,
   onSelectChat,
   onNewChat,
@@ -93,6 +97,7 @@ export function Sidebar({
   onDesktopLogin,
   onSignOut,
   onRefreshEngine,
+  onChangeWeatherCity,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   /** null while the search box is closed. */
@@ -211,6 +216,12 @@ export function Sidebar({
                 hint={engine.online ? "Đang chạy" : "Chưa kết nối"}
                 onClick={onRefreshEngine}
               />
+              <MenuDivider />
+              <MenuHeading>Thời tiết trong lời chào</MenuHeading>
+              <MenuItem label="Tắt" checked={weatherCity === null} onClick={() => onChangeWeatherCity(null)} />
+              {(Object.keys(WEATHER_CITIES) as WeatherCity[]).map((city) => (
+                <MenuItem key={city} label={WEATHER_CITIES[city].label} checked={city === weatherCity} onClick={() => onChangeWeatherCity(city)} />
+              ))}
             </>
           )}
         </Menu>

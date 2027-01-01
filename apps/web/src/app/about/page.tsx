@@ -72,8 +72,8 @@ export default function AboutPage() {
             {
               title: t("Định dạng dự án mở (.esproj)", "Open Project Format (.esproj)"),
               body: t(
-                "Mỗi dự án là một file JSON chuẩn hóa có mã băm SHA-256 checksum — dễ sao lưu, kiểm tra version bằng Git và chia sẻ giữa các máy trạm.",
-                "Every project is a deterministic JSON manifest with a SHA-256 checksum — easy to back up, diff in Git, and move between workstations.",
+                "Mỗi dự án là một file JSON chuẩn hóa — dễ sao lưu, kiểm tra version bằng Git và chia sẻ giữa các máy trạm.",
+                "Every project is a plain JSON manifest — easy to back up, diff in Git, and move between workstations.",
               ),
             },
             {

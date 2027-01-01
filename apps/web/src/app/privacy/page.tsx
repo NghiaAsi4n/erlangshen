@@ -5,20 +5,28 @@ import { useLang } from "@/lib/i18n";
 
 const SECTIONS = [
   {
-    title: "01. Kiến trúc Local-First & Phạm vi thu thập",
-    body: "Toàn bộ tệp video nguồn, quá trình tách cảnh FFmpeg và xuất MP4 diễn ra trực tiếp trên máy trạm của bạn. Hệ thống backend chỉ lưu trữ thông tin tài khoản, phiên đăng nhập, bản quyền thiết bị (HWID hash SHA-256), đơn hàng thanh toán và lịch sử trừ AI credits.",
+    titleVi: "01. Kiến trúc Local-First & Phạm vi thu thập",
+    titleEn: "01. Local-first architecture & what we collect",
+    bodyEn: "Source videos, FFmpeg scene detection, speech recognition and MP4 export stay on your workstation. Our servers only store account details, sign-in sessions, device licences (SHA-256 hardware id), payment orders and AI credit history.",
+    bodyVi: "Toàn bộ tệp video nguồn, quá trình tách cảnh FFmpeg, nhận dạng lời thoại và xuất MP4 diễn ra trực tiếp trên máy trạm của bạn. Hệ thống backend chỉ lưu trữ thông tin tài khoản, phiên đăng nhập, bản quyền thiết bị (HWID hash SHA-256), đơn hàng thanh toán và lịch sử trừ AI credits.",
   },
   {
-    title: "02. Xác thực & Bảo mật tài khoản",
-    body: "Bạn đăng nhập bằng Google: chúng tôi chỉ nhận mã định danh, email và tên hiển thị của tài khoản, không bao giờ nhận mật khẩu Google của bạn. Desktop Pairing sử dụng luồng một lần desktop_flow kèm poll_token; mã truy cập JWT có thể bị thu hồi tức thì qua Portal → Sessions.",
+    titleVi: "02. Xác thực & Bảo mật tài khoản",
+    titleEn: "02. Sign-in & account security",
+    bodyEn: "You sign in with Google: we receive only your account id, email and display name, never your Google password. Desktop pairing uses a one-time desktop_flow with a poll_token, and sessions can be revoked in Portal → Sessions.",
+    bodyVi: "Bạn đăng nhập bằng Google: chúng tôi chỉ nhận mã định danh, email và tên hiển thị của tài khoản, không bao giờ nhận mật khẩu Google của bạn. Desktop Pairing sử dụng luồng một lần desktop_flow kèm poll_token; các phiên đăng nhập có thể thu hồi trong Portal → Sessions.",
   },
   {
-    title: "03. Dữ liệu gửi qua AI Gateway",
-    body: "Khi bạn chủ động gọi sinh kịch bản hoặc tổng hợp giọng đọc, văn bản mô tả cảnh/kịch bản sẽ được chuyển tới nhà cung cấp bạn cấu hình (Gemini, OpenAI, Vbee hoặc Edge-TTS). Khi không cấu hình API key, AI Gateway chạy ở chế độ offline-mock cục bộ.",
+    titleVi: "03. Dữ liệu gửi qua AI Gateway",
+    titleEn: "03. Data sent through the AI Gateway",
+    bodyVi: "Khi bạn yêu cầu viết kịch bản, mốc thời gian, ghi chú và lời thoại của các cảnh được gửi tới Gemini hoặc OpenAI. Khi bạn tạo giọng đọc, nội dung kịch bản được gửi tới Vbee hoặc Edge-TTS. Hình ảnh và âm thanh của phim không được gửi đi.",
+    bodyEn: "When you ask for a script, the times, notes and dialogue of your scenes are sent to Gemini or OpenAI. When you create a voiceover, the script text is sent to Vbee or Edge-TTS. The picture and sound of your film are never sent.",
   },
   {
-    title: "04. Quyền của người dùng (GDPR / CCPA / NĐ 13/2023)",
-    body: "Bạn có quyền xem, cập nhật tùy chọn, thu hồi thiết bị HWID, đăng xuất mọi phiên từ xa và yêu cầu xuất hoặc xóa toàn bộ dữ liệu tài khoản qua support@erlangshen.app (thời hạn xử lý ≤ 30 ngày).",
+    titleVi: "04. Quyền của người dùng (GDPR / CCPA / NĐ 13/2023)",
+    titleEn: "04. Your rights (GDPR / CCPA / Decree 13/2023)",
+    bodyEn: "You can view and change your preferences, revoke devices, sign out every session remotely, and ask for an export or deletion of all account data at support@erlangshen.app (handled within 30 days).",
+    bodyVi: "Bạn có quyền xem, cập nhật tùy chọn, thu hồi thiết bị HWID, đăng xuất mọi phiên từ xa và yêu cầu xuất hoặc xóa toàn bộ dữ liệu tài khoản qua support@erlangshen.app (thời hạn xử lý ≤ 30 ngày).",
   },
 ];
 
@@ -38,9 +46,9 @@ export default function PrivacyPage() {
 
       <div className="mt-12 space-y-6">
         {SECTIONS.map((s) => (
-          <section key={s.title} className="border border-white/20 bg-[#050505] p-7">
-            <h2 className="font-eurostile text-base font-bold uppercase text-white">{s.title}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-white/70">{s.body}</p>
+          <section key={s.titleEn} className="border border-white/20 bg-[#050505] p-7">
+            <h2 className="font-eurostile text-base font-bold uppercase text-white">{t(s.titleVi, s.titleEn)}</h2>
+            <p className="mt-3 text-sm leading-relaxed text-white/70">{t(s.bodyVi, s.bodyEn)}</p>
           </section>
         ))}
       </div>

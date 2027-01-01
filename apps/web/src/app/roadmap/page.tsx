@@ -135,7 +135,7 @@ export default function RoadmapPage() {
                   }`}
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
-                  {voted ? "Đã vote" : "Upvote"} ({item.votes})
+                  {voted ? t("Đã vote", "Voted") : "Upvote"} ({item.votes})
                 </button>
               </div>
             </div>

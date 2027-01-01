@@ -4,9 +4,11 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { WorkspaceMode } from "@erlangshen/contracts";
 import { api, safeNextPath, updateStoredUser } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 function SetupForm() {
   const router = useRouter();
+  const { t } = useLang();
   const nextPath = safeNextPath(useSearchParams().get("next"));
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -22,7 +24,7 @@ function SetupForm() {
     }
     try {
       const res = await api.checkUsername(val);
-      setAvailMsg(res.available ? "Tên người dùng khả dụng" : "Tên người dùng đã tồn tại");
+      setAvailMsg(res.available ? t("Tên người dùng khả dụng", "Username is available") : t("Tên người dùng đã tồn tại", "Username is taken"));
     } catch {
       setAvailMsg(null);
     }
@@ -40,7 +42,7 @@ function SetupForm() {
       updateStoredUser(res.user);
       router.push(nextPath);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể hoàn tất thiết lập");
+      setError(err instanceof Error ? err.message : t("Không thể hoàn tất thiết lập", "Could not finish setup"));
     }
   }
 
@@ -49,7 +51,7 @@ function SetupForm() {
       <div className="w-full border border-white/25 bg-[#050505] p-8">
         <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#10b981]">ONBOARDING // SETUP</p>
         <h1 className="mt-2 font-eurostile-extended text-2xl font-bold uppercase text-white">Studio Workspace</h1>
-        <p className="mt-2 text-xs text-white/55">Hoàn tất hồ sơ trước khi kết nối Erlang Shen Desktop.</p>
+        <p className="mt-2 text-xs text-white/55">{t("Hoàn tất hồ sơ trước khi kết nối Erlang Shen Desktop.", "Complete your profile before connecting Erlang Shen Desktop.")}</p>
 
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>
@@ -66,11 +68,11 @@ function SetupForm() {
           </div>
 
           <div>
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/55">Tên hiển thị</label>
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-white/55">{t("Tên hiển thị", "Display name")}</label>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Tên studio hoặc đạo diễn"
+              placeholder={t("Tên studio hoặc đạo diễn", "Studio or director name")}
               className="w-full border border-white/20 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-white"
             />
           </div>
@@ -95,7 +97,7 @@ function SetupForm() {
             type="submit"
             className="w-full border border-white bg-white py-3 font-eurostile text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-neutral-200"
           >
-            Hoàn tất thiết lập
+            {t("Hoàn tất thiết lập", "Finish setup")}
           </button>
         </form>
       </div>

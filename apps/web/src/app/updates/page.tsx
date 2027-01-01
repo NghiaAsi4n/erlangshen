@@ -66,10 +66,10 @@ export default function UpdatesPage() {
 
       <div className="mt-10 flex flex-wrap gap-6 text-xs">
         <Link href="/roadmap" className="text-white underline underline-offset-4">
-          Xem lộ trình phát triển (Roadmap) →
+          {t("Xem lộ trình phát triển (Roadmap) →", "See the roadmap →")}
         </Link>
         <Link href="/download" className="text-white/65 underline underline-offset-4 hover:text-white">
-          Tải bản mới nhất
+          {t("Tải bản mới nhất", "Get the latest version")}
         </Link>
       </div>
     </div>

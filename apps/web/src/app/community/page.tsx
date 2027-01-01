@@ -56,9 +56,7 @@ const FALLBACK_PRESETS: PromptPreset[] = [
 
 const CHANNELS = [
   { name: "GitHub Repository", handle: "NghiaAsi4n/erlangshen", href: "https://github.com/NghiaAsi4n/erlangshen" },
-  { name: "Discord Studio", handle: "Community server", href: "https://discord.com/" },
-  { name: "YouTube Showcase", handle: "Creator reels", href: "https://youtube.com/" },
-  { name: "X Creator Feed", handle: "Release updates", href: "https://x.com/" },
+  { name: "GitHub Issues", handle: "Bugs & ideas", href: "https://github.com/NghiaAsi4n/erlangshen/issues" },
 ];
 
 export default function CommunityPage() {

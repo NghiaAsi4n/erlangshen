@@ -81,10 +81,7 @@ export function Footer() {
             )}
           </p>
           <div className="flex flex-wrap gap-3 pt-1 font-mono-tech text-[11px] uppercase text-white/45">
-            <a href="https://x.com/" target="_blank" rel="noreferrer" className="hover:text-white">X</a>
             <a href="https://github.com/NghiaAsi4n/erlangshen" target="_blank" rel="noreferrer" className="hover:text-white">GitHub</a>
-            <a href="https://youtube.com/" target="_blank" rel="noreferrer" className="hover:text-white">YouTube</a>
-            <a href="https://discord.com/" target="_blank" rel="noreferrer" className="hover:text-white">Discord</a>
           </div>
         </div>
 

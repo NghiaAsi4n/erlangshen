@@ -63,8 +63,8 @@ export default function SupportPage() {
         {
           q: t("Dự án .esproj được lưu ở đâu?", "Where are .esproj project files saved?"),
           a: t(
-            "Desktop App tự động lưu manifest JSON .esproj kèm checksum SHA-256 tại thư mục cấu hình cục bộ (APPDATA/ErlangShen/projects) và cho phép Export/Import file .esproj.",
-            "Desktop App saves deterministic .esproj JSON manifests with SHA-256 checksums in your local data folder (APPDATA/ErlangShen/projects) and supports Export/Import.",
+            "Desktop App tự động lưu manifest JSON .esproj tại thư mục cấu hình cục bộ (APPDATA/ErlangShen/projects) và cho phép Export/Import file .esproj.",
+            "Desktop App saves .esproj JSON manifests in your local data folder (APPDATA/ErlangShen/projects) and supports Export/Import.",
           ),
         },
       ],

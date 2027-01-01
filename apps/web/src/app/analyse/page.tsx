@@ -9,7 +9,8 @@ const STAGES = [
     code: "01",
     name: "LOCAL INGESTION",
     engine: "ffprobe + yt-dlp",
-    summary: "Đọc metadata luồng hình/tiếng trực tiếp trên ổ cứng cục bộ (MP4, MOV, MKV) hoặc trích xuất thông tin và chapter từ URL YouTube mà không upload video gốc.",
+    summaryVi: "Đọc metadata luồng hình/tiếng trực tiếp trên ổ cứng cục bộ (MP4, MOV, MKV) hoặc trích xuất thông tin và chapter từ URL YouTube mà không upload video gốc.",
+    summaryEn: "Reads picture and sound metadata straight from your disk (MP4, MOV, MKV), or details and chapters from a YouTube URL, without uploading the source video.",
     output: "{ duration_ms, streams[], chapters[], size_bytes }",
     metrics: [
       { k: "Upload Video", v: "0 MB" },
@@ -21,7 +22,8 @@ const STAGES = [
     code: "02",
     name: "SCENE BREAKDOWN",
     engine: "FFmpeg select='gt(scene,t)' + showinfo",
-    summary: "Tách cảnh chính xác theo ngưỡng thay đổi điểm ảnh tùy chỉnh (0.05–0.95), trích xuất thumbnail MJPEG base64 theo timestamp để rà soát nhanh trên Studio Panel.",
+    summaryVi: "Tách cảnh chính xác theo ngưỡng thay đổi điểm ảnh tùy chỉnh (0.05–0.95), trích xuất thumbnail từng cảnh để rà soát nhanh trên Studio Panel.",
+    summaryEn: "Finds cuts by an adjustable pixel-change threshold (0.05–0.95) and shows a thumbnail of every scene in the Studio Panel for a quick review.",
     output: "scenes[{ index, start_ms, end_ms, summary }]",
     metrics: [
       { k: "Threshold", v: "0.05 – 0.95 tunable" },
@@ -33,7 +35,8 @@ const STAGES = [
     code: "03",
     name: "ASR & SCRIPTING",
     engine: "SRT/Faster-Whisper + Gemini / OpenAI",
-    summary: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper. Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
+    summaryVi: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper. Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
+    summaryEn: "Imports .srt/.vtt subtitles or recognises speech on your computer with Faster-Whisper. The AI Gateway then writes the narration in the chosen tone and pacing preset.",
     output: "ScriptLine[{ scene_index, narration }] + credits_used",
     metrics: [
       { k: "LLM Providers", v: "Gemini · OpenAI" },
@@ -45,7 +48,8 @@ const STAGES = [
     code: "04",
     name: "VOICE GEN",
     engine: "Vbee Neural TTS + Edge-TTS",
-    summary: "Chuyển kịch bản thành lời bình tự nhiên với điều chỉnh tốc độ (0.5x–2.0x). Tự động kiểm tra quyền gói Pro/Ultra cho Vbee qua license-service.",
+    summaryVi: "Chuyển kịch bản thành lời bình tự nhiên với điều chỉnh tốc độ (0.5x–2.0x). Tự động kiểm tra quyền gói Pro/Ultra cho Vbee qua license-service.",
+    summaryEn: "Turns the script into natural narration at an adjustable speed (0.5x–2.0x). Vbee voices are checked against your Pro/Ultra plan by license-service.",
     output: "{ provider, audio_data_url, estimated_duration_ms } + credits_used",
     metrics: [
       { k: "Providers", v: "Vbee · Edge-TTS" },
@@ -57,7 +61,8 @@ const STAGES = [
     code: "05",
     name: "TIMELINE & EXPORT",
     engine: "FFmpeg filter_complex + SSE progress",
-    summary: "Ghép nối các clip đã chọn theo thứ tự, scale đúng chuẩn 720p/1080p/4K, trộn nhạc nền + narration có audio ducking và phát tiến độ render trực tiếp qua SSE.",
+    summaryVi: "Ghép nối các clip đã chọn theo thứ tự, scale đúng chuẩn 720p/1080p/4K, trộn âm thanh gốc + narration có audio ducking và phát tiến độ render trực tiếp qua SSE.",
+    summaryEn: "Joins the selected clips in order, scales them to 720p/1080p/4K, mixes the original sound with the narration using audio ducking, and streams render progress over SSE.",
     output: "text/event-stream -> { progress_pct, encoder, status }",
     metrics: [
       { k: "Encoders", v: "NVENC · VideoToolbox · QSV · x264" },
@@ -110,7 +115,7 @@ export default function AnalysePage() {
             STAGE {current.code} // {current.engine}
           </div>
           <h2 className="font-eurostile-extended text-2xl font-bold uppercase text-white">{current.name}</h2>
-          <p className="text-sm leading-relaxed text-white/70">{current.summary}</p>
+          <p className="text-sm leading-relaxed text-white/70">{t(current.summaryVi, current.summaryEn)}</p>
           <div className="border border-white/15 bg-black p-4 font-mono-tech text-xs text-[#10b981]">
             OUTPUT: {current.output}
           </div>
@@ -129,37 +134,37 @@ export default function AnalysePage() {
       {/* Honest Comparison Table */}
       <section className="mt-16">
         <h2 className="mb-5 font-eurostile-extended text-xl font-bold uppercase text-white">
-          Quy trình thủ công vs Erlang Shen Pipeline
+          {t("Quy trình thủ công vs Erlang Shen Pipeline", "Manual editing vs Erlang Shen Pipeline")}
         </h2>
         <div className="overflow-x-auto border border-white/20">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-white/20 bg-white/[0.04] font-eurostile uppercase tracking-[0.16em]">
-                <th className="p-4">Công đoạn</th>
-                <th className="p-4">Dựng thủ công</th>
+                <th className="p-4">{t("Công đoạn", "Step")}</th>
+                <th className="p-4">{t("Dựng thủ công", "By hand")}</th>
                 <th className="p-4">Erlang Shen Local Pipeline</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/10">
               <tr>
-                <td className="p-4 font-semibold text-white">Phân tích điểm cắt cảnh</td>
-                <td className="p-4 text-white/55">Tua tay và đặt marker từng shot</td>
-                <td className="p-4 font-mono-tech text-[#10b981]">Tự động qua FFmpeg scdet threshold</td>
+                <td className="p-4 font-semibold text-white">{t("Phân tích điểm cắt cảnh", "Finding the cuts")}</td>
+                <td className="p-4 text-white/55">{t("Tua tay và đặt marker từng shot", "Scrub and mark every shot")}</td>
+                <td className="p-4 font-mono-tech text-[#10b981]">{t("Tự động qua ngưỡng thay đổi cảnh của FFmpeg", "Automatic, by FFmpeg scene threshold")}</td>
               </tr>
               <tr>
-                <td className="p-4 font-semibold text-white">Soạn kịch bản tóm tắt</td>
-                <td className="p-4 text-white/55">Viết tay theo từng mốc thời gian</td>
-                <td className="p-4 font-mono-tech text-[#10b981]">AI sinh kịch bản gắn trực tiếp scene_index</td>
+                <td className="p-4 font-semibold text-white">{t("Soạn kịch bản tóm tắt", "Writing the script")}</td>
+                <td className="p-4 text-white/55">{t("Viết tay theo từng mốc thời gian", "Written by hand against timecodes")}</td>
+                <td className="p-4 font-mono-tech text-[#10b981]">{t("AI viết kịch bản gắn với từng cảnh", "AI narration tied to each scene")}</td>
               </tr>
               <tr>
-                <td className="p-4 font-semibold text-white">Lồng tiếng &amp; trộn âm</td>
-                <td className="p-4 text-white/55">Xuất tool ngoài rồi kéo lại NLE</td>
+                <td className="p-4 font-semibold text-white">{t("Lồng tiếng & trộn âm", "Voiceover & mixing")}</td>
+                <td className="p-4 text-white/55">{t("Xuất tool ngoài rồi kéo lại NLE", "Export to another tool, then re-import")}</td>
                 <td className="p-4 font-mono-tech text-[#10b981]">Vbee/Edge-TTS + FFmpeg amix ducking</td>
               </tr>
               <tr>
-                <td className="p-4 font-semibold text-white">Lưu trữ phiên làm việc</td>
-                <td className="p-4 text-white/55">File project độc quyền nặng nề</td>
-                <td className="p-4 font-mono-tech text-[#10b981]">Manifest .esproj JSON có SHA-256 checksum</td>
+                <td className="p-4 font-semibold text-white">{t("Lưu trữ phiên làm việc", "Saving your work")}</td>
+                <td className="p-4 text-white/55">{t("File project độc quyền nặng nề", "Heavy proprietary project files")}</td>
+                <td className="p-4 font-mono-tech text-[#10b981]">{t("File .esproj dạng JSON mở", "Open JSON .esproj files")}</td>
               </tr>
             </tbody>
           </table>

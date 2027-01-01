@@ -205,7 +205,7 @@ export default function ProjectShowcasePage() {
               className="inline-flex items-center gap-1.5 border border-white bg-white px-3.5 py-2 font-mono-tech text-[10.5px] font-bold uppercase text-black"
             >
               <Download className="h-3.5 w-3.5" />
-              Tải .esproj
+              {t("Tải .esproj", "Download .esproj")}
             </button>
           </div>
 

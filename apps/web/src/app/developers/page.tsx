@@ -28,8 +28,8 @@ export default function DevelopersPage() {
         eyebrow={t("NHÀ PHÁT TRIỂN // API & LOCAL ENGINE", "DEVELOPERS // API & LOCAL ENGINE")}
         title={t("Nền tảng Nhà phát triển", "Developer Platform")}
         description={t(
-          "Tài liệu kiến trúc thực tế của Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust desktop shell, PostgreSQL & Redis.",
-          "Real architecture reference for Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust shell, PostgreSQL & Redis.",
+          "Tài liệu kiến trúc thực tế của Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust desktop shell, PostgreSQL.",
+          "Real architecture reference for Erlang Shen: Node.js/Hono microservices, Python FastAPI AI Gateway & Local Engine, Tauri v2 Rust shell, PostgreSQL.",
         )}
         meta="API v1 · ENGINE v0.1.0"
       />
@@ -93,8 +93,7 @@ export default function DevelopersPage() {
   "video_path": "D:/Footage/erlang_raw.mp4",
   "scenes": [{ "index": 1, "start_ms": 0, "end_ms": 11500, "selected": true }],
   "voice": { "provider": "vbee", "voice_id": "hn_male_...", "speed": 1.0 },
-  "export_settings": { "resolution": "1080p", "audio_ducking": true, "narration_volume": 1.0 },
-  "checksum": "<sha256-of-canonical-json>"
+  "export_settings": { "resolution": "1080p", "audio_ducking": true, "narration_volume": 1.0 }
 }`}</pre>
         </div>
 

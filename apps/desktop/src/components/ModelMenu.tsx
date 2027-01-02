@@ -57,8 +57,12 @@ export function ModelMenu({ models, model, effort, side, triggerClassName, onCha
               <MenuItem
                 key={m.id}
                 label={modelLabel(m.id)}
-                badge={i === 0 ? t("Mặc định", "Default") : undefined}
-                badgeTip={t("Nếu model này lỗi, máy chủ thử nhà cung cấp khác", "If it fails, the server tries another provider")}
+                badge={m.provider === "third-party" ? "third-party" : i === 0 ? t("Mặc định", "Default") : undefined}
+                badgeTip={
+                  m.provider === "third-party"
+                    ? t("Lời thoại đi qua máy chủ bên thứ ba, mỗi lần dùng có thể tốn tiền", "The dialogue goes through a third-party server, and each use can cost money")
+                    : t("Nếu model này lỗi, máy chủ thử nhà cung cấp khác", "If it fails, the server tries another provider")
+                }
                 shortcut={i < 9 ? String(i + 1) : undefined}
                 checked={m === current}
                 onClick={() => { close(); onChange(i === 0 ? null : m.id); }}

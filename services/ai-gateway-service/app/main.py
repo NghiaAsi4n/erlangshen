@@ -127,7 +127,7 @@ class ScriptLine(BaseModel):
 class ScriptGenerateResponse(BaseModel):
     model: str
     mode: Literal["live", "offline-mock"]
-    provider: Literal["gemini", "relay", "deepseek", "openai", "offline-mock"]
+    provider: Literal["gemini", "third-party", "deepseek", "openai", "offline-mock"]
     title: str
     lines: list[ScriptLine]
     full_script: str
@@ -296,11 +296,11 @@ def _call_deepseek(prompt: str, model: str, effort: str) -> str:
         raise ProviderError("empty response") from exc
 
 
-def _call_relay(prompt: str, model: str, effort: str) -> str:
+def _call_third_party(prompt: str, model: str, effort: str) -> str:
     """A third-party server with the chat API of OpenAI. It gets its own key only, never one of another provider."""
     data = _provider_post(
-        f"{os.environ['RELAY_BASE_URL'].strip().rstrip('/')}/chat/completions",
-        headers={"Authorization": f"Bearer {os.environ['RELAY_API_KEY'].strip()}"},
+        f"{os.environ['THIRD_PARTY_BASE_URL'].strip().rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {os.environ['THIRD_PARTY_API_KEY'].strip()}"},
         json={"model": model, "messages": [{"role": "user", "content": prompt}]},
         timeout=120.0,
     )
@@ -327,11 +327,11 @@ def _configured(name: str) -> bool:
     return bool(os.getenv(name, "").strip())
 
 
-def _relay_models() -> list[str]:
-    """The models of the relay, or none unless its key, models and an https address are all set."""
-    if not _configured("RELAY_API_KEY") or not os.getenv("RELAY_BASE_URL", "").strip().startswith("https://"):
+def _third_party_models() -> list[str]:
+    """The models of the third-party server, or none unless its key, models and an https address are all set."""
+    if not _configured("THIRD_PARTY_API_KEY") or not os.getenv("THIRD_PARTY_BASE_URL", "").strip().startswith("https://"):
         return []
-    return [model.strip() for model in os.getenv("RELAY_MODELS", "").split(",") if model.strip()]
+    return [model.strip() for model in os.getenv("THIRD_PARTY_MODELS", "").split(",") if model.strip()]
 
 
 def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
@@ -343,8 +343,8 @@ def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
         providers.append(("deepseek", os.getenv("DEEPSEEK_MODEL") or "deepseek-flash", _call_deepseek))
     if _configured("OPENAI_API_KEY"):
         providers.append(("openai", os.getenv("OPENAI_MODEL") or "gpt-4o-mini", _call_openai))
-    if relay := _relay_models():
-        providers.append(("relay", relay[0], _call_relay))
+    if models := _third_party_models():
+        providers.append(("third-party", models[0], _call_third_party))
     return providers
 
 
@@ -354,10 +354,13 @@ OTHER_MODELS = {"gemini": GEMINI_MODELS, "deepseek": DEEPSEEK_MODELS}
 
 def _model_choices() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     """Every (provider, model, call) the user can pick, starting with the one that is tried first."""
-    others = {**OTHER_MODELS, "relay": _relay_models()}
+    others = {**OTHER_MODELS, "third-party": _third_party_models()}
+    providers = _llm_providers()
+    if providers and providers[0][0] == "gemini":  # third-party models are listed right after those of Gemini
+        providers[1:] = sorted(providers[1:], key=lambda choice: choice[0] != "third-party")
     return [
         (provider, model, call)
-        for provider, preferred, call in _llm_providers()
+        for provider, preferred, call in providers
         for model in dict.fromkeys([preferred, *others.get(provider, [])])
     ]
 
@@ -489,7 +492,7 @@ def health():
         "status": "ok",
         "providers_configured": {
             "gemini": _configured("GEMINI_API_KEY"),
-            "relay": bool(_relay_models()),
+            "third-party": bool(_third_party_models()),
             "deepseek": _configured("DEEPSEEK_API_KEY"),
             "openai": _configured("OPENAI_API_KEY"),
             "vbee": _vbee_configured(),
@@ -518,9 +521,9 @@ def generate_script(
     user_id: str = Depends(require_user),
 ):
     configured = _llm_providers()
-    # A relay can cost dollars per script, so nobody falls through to it: it is used when the user picks it,
+    # A third-party server can cost dollars per script, so nobody falls through to it: it is used when the user picks it,
     # or when it is all there is
-    providers = [choice for choice in configured if choice[0] != "relay"] or configured
+    providers = [choice for choice in configured if choice[0] != "third-party"] or configured
     if req.model:
         # The user's choice is not swapped for another model behind their back
         providers = [choice for choice in _model_choices() if choice[1] == req.model][:1]

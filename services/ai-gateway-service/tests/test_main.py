@@ -177,7 +177,7 @@ def test_next_gemini_key_is_used_only_when_one_is_refused(monkeypatch, ledger, c
     assert "old" not in caplog.text
 
 
-def test_relay_runs_only_when_it_is_picked_or_alone(monkeypatch, ledger):
+def test_third_party_runs_only_when_it_is_picked_or_alone(monkeypatch, ledger):
     sent = []
 
     def post(url, **kw):
@@ -187,27 +187,35 @@ def test_relay_runs_only_when_it_is_picked_or_alone(monkeypatch, ledger):
         return openai('[{"scene": 1, "narration": "Mở"}]')
 
     monkeypatch.setenv("GEMINI_API_KEY", "google-key")
-    monkeypatch.setenv("RELAY_API_KEY", "relay-key")
-    monkeypatch.setenv("RELAY_MODELS", "cheap, strong")
+    monkeypatch.setenv("THIRD_PARTY_API_KEY", "other-key")
+    monkeypatch.setenv("THIRD_PARTY_MODELS", "cheap, strong")
     monkeypatch.setattr(main.httpx, "post", post)
-    for url in ("", "http://relay.test/v1"):  # no address, or one that would send the key unencrypted
-        monkeypatch.setenv("RELAY_BASE_URL", url)
+    for url in ("", "http://other.test/v1"):  # no address, or one that would send the key unencrypted
+        monkeypatch.setenv("THIRD_PARTY_BASE_URL", url)
         assert {m["provider"] for m in client.get("/ai/models").json()["items"]} == {"gemini"}
-    monkeypatch.setenv("RELAY_BASE_URL", "https://relay.test/v1/")
-    relay = [m for m in client.get("/ai/models").json()["items"] if m["provider"] == "relay"]
-    assert relay == [{"id": "cheap", "provider": "relay", "efforts": []}, {"id": "strong", "provider": "relay", "efforts": []}]
+    monkeypatch.setenv("THIRD_PARTY_BASE_URL", "https://other.test/v1/")
+    others = [m for m in client.get("/ai/models").json()["items"] if m["provider"] == "third-party"]
+    assert others == [{"id": "cheap", "provider": "third-party", "efforts": []}, {"id": "strong", "provider": "third-party", "efforts": []}]
     assert client.get("/ai/models").json()["items"][0]["provider"] == "gemini"
 
-    # Gemini fails: that is an error, not a reason to spend the balance of the relay
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
+    listed = [m["provider"] for m in client.get("/ai/models").json()["items"]]
+    assert list(dict.fromkeys(listed)) == ["gemini", "third-party", "deepseek"]
+    monkeypatch.delenv("GEMINI_API_KEY")  # the first one is what runs by default, never the third party
+    assert client.get("/ai/models").json()["items"][0]["provider"] == "deepseek"
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    monkeypatch.setenv("GEMINI_API_KEY", "google-key")
+
+    # Gemini fails: that is an error, not a reason to spend the balance of the third party
     assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == 502
     assert sent == [] and sum(ledger) == 0
 
     picked = client.post("/ai/script/generate", json={**SCRIPT, "model": "strong"}, headers=TRUSTED).json()
     monkeypatch.delenv("GEMINI_API_KEY")
     alone = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
-    assert picked["provider"] == alone["provider"] == "relay"
-    url = "https://relay.test/v1/chat/completions"
-    assert sent == [(url, "Bearer relay-key", "strong"), (url, "Bearer relay-key", "cheap")]
+    assert picked["provider"] == alone["provider"] == "third-party"
+    url = "https://other.test/v1/chat/completions"
+    assert sent == [(url, "Bearer other-key", "strong"), (url, "Bearer other-key", "cheap")]
 
 
 def test_short_film_uses_every_scene():

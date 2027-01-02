@@ -59,7 +59,7 @@ changes files it depends on.
 
 | Job | What it proves |
 | :--- | :--- |
-| Node services | Contracts and services build, unit tests pass, no high-severity advisories |
+| Node services | Contracts and services build, unit tests pass, no npm package has a high-severity advisory |
 | Python | AI gateway and local engine tests pass |
 | Web build | The Next.js production build succeeds |
 | Desktop UI | The desktop unit tests pass and the interface builds |
@@ -67,8 +67,6 @@ changes files it depends on.
 | End-to-end | `verify-e2e.ps1` passes against all services and the local engine |
 | Containers | The Compose stack starts in production mode, keeps accounts when containers are recreated, exposes no internal port, runs as non-root and has no fixable critical vulnerability |
 | CI passed | Every job the change needs has succeeded |
-
-The advisory check leaves out `apps/web`, whose open advisories need a major Next.js upgrade.
 
 ### Landing a change
 

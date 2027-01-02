@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import sprite from "../assets/hound.png";
 import { useArtPixel } from "./PixelMark";
 
-const FRAME = { width: 50, height: 46, count: 12 };
-const SPEED_PX_PER_SEC = 40;
+const FRAME = { width: 40, height: 37, count: 12 };
+const SPEED_PX_PER_SEC = 30;
 
 /**
- * The app's mascot: Hao Tian Quan, the hound of Erlang Shen. It rests, then trots to another spot
+ * The app's mascot: Hao Tian Quan, the hound of Erlang Shen. It mostly rests, so that it does not draw the eye from the composer, and now and then trots to another spot
  * along the bottom of its grid cell, and on past the right end of the composer where the window has room,
  * because a long greeting leaves almost none beside it. The sprite has two rows of frames: resting, then running.
  */
@@ -21,7 +21,7 @@ export function Hound() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let at = 1;
-    let timer = window.setTimeout(run, 1000);
+    let timer = window.setTimeout(run, 5000);
 
     function run() {
       const room = (trackRef.current?.clientWidth ?? 0) - width;
@@ -36,7 +36,7 @@ export function Hound() {
 
     function rest() {
       setPose((p) => ({ ...p, running: false }));
-      timer = window.setTimeout(run, 1200 + Math.random() * 2300);
+      timer = window.setTimeout(run, 10_000 + Math.random() * 15_000);
     }
 
     return () => window.clearTimeout(timer);

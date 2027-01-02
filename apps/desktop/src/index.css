@@ -69,12 +69,12 @@ aside nav input:focus-visible {
 
 .hound {
   image-rendering: pixelated;
-  animation: hound 1.44s steps(12, jump-none) infinite;
+  animation: hound 2.4s steps(12, jump-none) infinite;
 }
 
 .hound-running {
   background-position-y: 100%;
-  animation-duration: 0.72s;
+  animation-duration: 0.9s;
 }
 
 @keyframes hound {

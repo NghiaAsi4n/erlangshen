@@ -44,7 +44,7 @@ function WindowControls() {
 
   const button = "flex h-full w-11 items-center justify-center text-ink hover:bg-hover";
   return (
-    <div className="flex h-full">
+    <div className="flex h-full shrink-0">
       <button type="button" aria-label={t("Thu nhỏ", "Minimize")} className={button} onClick={() => appWindow().then((w) => w.minimize())}>
         <Minus className="h-4 w-4" strokeWidth={1.5} />
       </button>
@@ -133,15 +133,15 @@ export function TitleBar({
         <button type="button" title={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-label={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-pressed={sidebarWidth !== null} onClick={onToggleSidebar} className={ICON_BUTTON}>
           <PanelLeft className="h-4 w-4" />
         </button>
-        <button type="button" title={t("Phiên trước", "Previous session")} aria-label={t("Phiên trước", "Previous session")} disabled={!canGoBack} onClick={onBack} className={ICON_BUTTON}>
+        <button type="button" title={t("Phiên trước", "Previous session")} aria-label={t("Phiên trước", "Previous session")} disabled={!canGoBack} onClick={onBack} className={`${ICON_BUTTON} max-[480px]:hidden`}>
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <button type="button" title={t("Phiên sau", "Next session")} aria-label={t("Phiên sau", "Next session")} disabled={!canGoForward} onClick={onForward} className={ICON_BUTTON}>
+        <button type="button" title={t("Phiên sau", "Next session")} aria-label={t("Phiên sau", "Next session")} disabled={!canGoForward} onClick={onForward} className={`${ICON_BUTTON} max-[480px]:hidden`}>
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
 
-      <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center gap-1 pr-2 pl-4">
+      <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-4 max-[480px]:px-1">
         {renamingId === chat.id ? (
           <TitleInput
             key={chat.id}
@@ -168,7 +168,7 @@ export function TitleBar({
         />
       </div>
 
-      <button type="button" title={shareHint} onClick={onExport} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink hover:bg-hover">
+      <button type="button" title={shareHint} onClick={onExport} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink hover:bg-hover max-[480px]:hidden">
         <Upload className="h-4 w-4" />
         {t("Chia sẻ", "Share")}
       </button>

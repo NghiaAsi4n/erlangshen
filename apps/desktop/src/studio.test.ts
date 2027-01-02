@@ -4,6 +4,7 @@ import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
 import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
+import { zoomFactor, zoomLevelAfter } from "./zoom";
 import type { StudioProject } from "./types";
 
 describe("studio", () => {
@@ -114,6 +115,17 @@ describe("studio", () => {
     const chat = { id: "c", title: "Phiên dựng phim mới", renamed: true, updatedAt: "", videoPath: "", messages: [], scenes: [], scriptText: "" };
     setLang("en");
     expect(localizeProject({ id: "p", name: "", serverLabel: "", online: true, chats: [chat] }).chats[0].title).toBe("Phiên dựng phim mới");
+  });
+
+  it("zooms in the same steps as Claude, from 50 to 500 %", () => {
+    const steps = [100];
+    for (let level = 0, next; (next = zoomLevelAfter("+", level)!) !== level; level = next) steps.push(Math.round(zoomFactor(next) * 100));
+    expect(steps.slice(0, 9)).toEqual([100, 110, 120, 131, 144, 158, 173, 189, 207]);
+    expect(steps.at(-1)).toBe(500);
+    expect(Math.round(zoomFactor(zoomLevelAfter("-", 0)!) * 100)).toBe(91);
+    expect(zoomFactor(zoomLevelAfter("-", -8)!)).toBe(0.5);
+    expect(zoomLevelAfter("0", 7)).toBe(0);
+    expect(zoomLevelAfter("n", 7)).toBeNull();
   });
 
   it("keeps the sidebar width within limits", () => {

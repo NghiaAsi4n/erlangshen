@@ -10,9 +10,11 @@ import { SeasonScene } from "./components/SeasonScene";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { sidebarWidth } from "./components/SidebarResizer";
+import { ZoomToast } from "./components/ZoomToast";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
+import { useZoom } from "./zoom";
 import { getLang, locale, retranslate, setLang, t } from "./i18n";
 import { exportRefusal, firstChat, isOlderVersion, localizeProject, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
@@ -179,6 +181,18 @@ export function App() {
   const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => firstChat(loadInitialProjects()[0]).id);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { percent: zoomPercent, resetZoom } = useZoom();
+  // Zoomed in far, the sidebar would leave no room for the chat, so it is away until there is room again
+  useEffect(() => {
+    let narrow = false;
+    const onResize = () => {
+      if (window.innerWidth < 640 === narrow) return;
+      narrow = !narrow;
+      setSidebarOpen(!narrow);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [railWidth, setRailWidth] = useState(() => sidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)));
   /** Null while the search box is closed. */
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
@@ -1269,6 +1283,7 @@ export function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {zoomPercent !== null && <ZoomToast percent={zoomPercent} onReset={resetZoom} />}
       {dialog === "feedback" && <FeedbackDialog onSend={sendFeedback} onClose={() => setDialog(null)} />}
 
       <div className="flex min-h-0 flex-1">
@@ -1320,11 +1335,11 @@ export function App() {
           )}
 
           {isEmptyChat ? (
-            <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
+            <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center-safe px-6 pb-10 [@media(max-height:420px)]:overflow-y-auto [@media(max-height:420px)]:pb-4">
               <SeasonScene scene={scene} />
               <div className="relative w-full max-w-[680px]">
                 {/* The greeting stays centred; the hound has the free space to its right */}
-                <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)]">
+                <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)] [@media(max-height:260px)]:hidden">
                   <h1 className="col-start-2 max-w-[430px] pb-6 text-center font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
                     {greeting}
                   </h1>

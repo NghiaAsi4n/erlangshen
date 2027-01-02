@@ -294,6 +294,8 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 `CI passed` runs last, and only when every job the change needs has succeeded. The container checks live in [`scripts/verify-containers.sh`](scripts/verify-containers.sh).
 
+The pipeline has not run on GitLab yet: GitLab starts jobs on its free runners only after the account owner has verified their identity. Until then the same checks are run locally before a merge.
+
 ---
 
 ## Production Deployment Checklist

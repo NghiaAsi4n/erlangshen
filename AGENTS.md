@@ -58,9 +58,14 @@ Leave other changes where they are: do not commit, stash, revert or delete them.
 2. Push the branch and wait until `CI passed` succeeds on that exact commit in its GitLab pipeline. Jobs the
    change does not need are left out of the pipeline; that is not a skipped check.
 3. Run `git push origin HEAD:main`. It only fast-forwards; if it is rejected, `main` has moved, so start
-   again from step 1. Never push a commit to `main` that CI has not passed.
+   again from step 1. Never push a commit to `main` that CI has not passed, except as described below.
 4. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has
    no uncommitted changes.
+
+**While GitLab refuses to run CI:** until the account is verified, a pipeline fails without starting any job,
+with `Identity verification is required in order to run CI jobs`. Only for that error, the checks in section 4
+replace `CI passed`: run every one that applies to your change on the commit you merge, and say in your report
+that CI did not run. A job that ran and failed still blocks the merge.
 
 - Merge only your own branch. Never merge another agent's branch unless the user asks.
 - One purpose per commit, using Conventional Commits (`fix(auth): expire idle sessions`). A security fix

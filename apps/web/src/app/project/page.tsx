@@ -13,7 +13,7 @@ const SAMPLES = [
     img: "/cinema/hallway.jpg",
     duration: "01:42",
     encoder: "h264_nvenc",
-    voice: "Vbee — Phú Thăng (0.95x)",
+    voice: "Edge-TTS — Nam Minh (0.95x)",
     resolution: "1080p",
     scenes: [
       { index: 1, start_ms: 0, end_ms: 18000, summary: "Cold open in rain-soaked corridor" },
@@ -28,7 +28,7 @@ const SAMPLES = [
     img: "/cinema/subway.jpg",
     duration: "03:15",
     encoder: "libx264",
-    voice: "Vbee — Mai Phương (1.00x)",
+    voice: "Edge-TTS — Hoài My (1.00x)",
     resolution: "1080p",
     scenes: [
       { index: 1, start_ms: 0, end_ms: 42000, summary: "Empty terminal at 02:14 AM" },
@@ -57,7 +57,7 @@ const SAMPLES = [
     img: "/cinema/office.jpg",
     duration: "02:04",
     encoder: "h264_nvenc",
-    voice: "Vbee — Thảo Trinh (1.00x)",
+    voice: "Edge-TTS — Hoài My (1.05x)",
     resolution: "1080p",
     scenes: [
       { index: 1, start_ms: 0, end_ms: 34000, summary: "Fluorescent silence & phone ring" },
@@ -85,7 +85,7 @@ const SAMPLES = [
     img: "/cinema/portrait.jpg",
     duration: "02:45",
     encoder: "libx264",
-    voice: "Vbee — Phú Thăng (0.90x)",
+    voice: "Edge-TTS — Nam Minh (0.90x)",
     resolution: "4k",
     scenes: [
       { index: 1, start_ms: 0, end_ms: 60000, summary: "Opening archival still" },

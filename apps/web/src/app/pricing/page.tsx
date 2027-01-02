@@ -13,6 +13,7 @@ import { Check, Copy, Minus, QrCode, X } from "lucide-react";
 import { EditorialHeader } from "@/components/EditorialHeader";
 import { api, getAccessToken } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
+import { useVbeeReady } from "@/lib/useVbeeReady";
 
 const TIERS: PaidPlanTier[] = ["plus", "pro", "ultra"];
 
@@ -20,6 +21,7 @@ const MATRIX_ROWS: Array<{
   labelVi: string;
   labelEn: string;
   render: (tier: PaidPlanTier, lang: "vi" | "en") => string | boolean;
+  needsVbee?: boolean;
 }> = [
   {
     labelVi: "Phân tích video & tách cảnh tự động (FFmpeg / scdet)",
@@ -45,6 +47,7 @@ const MATRIX_ROWS: Array<{
     labelVi: "Giọng đọc Vbee Neural cao cấp đồng bộ cảnh",
     labelEn: "Vbee Neural voiceover aligned to every scene",
     render: (t) => PLAN_ENTITLEMENTS[t].vbeeVoiceover,
+    needsVbee: true,
   },
   {
     labelVi: "Chỉnh sửa & sắp xếp lại timeline đa cảnh",
@@ -86,6 +89,7 @@ const MATRIX_ROWS: Array<{
 export default function PricingPage() {
   const router = useRouter();
   const { lang, t } = useLang();
+  const vbeeReady = useVbeeReady();
   const [cycle, setCycle] = useState<BillingCycle>("annual");
   const [busy, setBusy] = useState<PaidPlanTier | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -259,13 +263,13 @@ export default function PricingPage() {
                     {t(`Xuất MP4 tối đa ${ent.maxExportResolution.toUpperCase()}`, `Export MP4 up to ${ent.maxExportResolution.toUpperCase()}`)}
                   </li>
                   <li className="flex items-center gap-2">
-                    {ent.vbeeVoiceover ? (
+                    {ent.vbeeVoiceover && vbeeReady ? (
                       <Check className="h-4 w-4 text-[#10b981]" />
                     ) : (
                       <Minus className="h-4 w-4 text-white/30" />
                     )}
-                    <span className={ent.vbeeVoiceover ? "" : "text-white/40"}>
-                      Vbee Neural Voiceover {ent.vbeeVoiceover ? "" : t("(chỉ Pro / Ultra)", "(Pro / Ultra only)")}
+                    <span className={ent.vbeeVoiceover && vbeeReady ? "" : "text-white/40"}>
+                      Vbee Neural Voiceover {!ent.vbeeVoiceover ? t("(chỉ Pro / Ultra)", "(Pro / Ultra only)") : vbeeReady ? "" : t("(sắp có)", "(coming soon)")}
                     </span>
                   </li>
                 </ul>
@@ -317,7 +321,8 @@ export default function PricingPage() {
                 <tr key={row.labelEn} className="hover:bg-white/[0.02]">
                   <td className="p-4 text-white/80">{t(row.labelVi, row.labelEn)}</td>
                   {TIERS.map((tier) => {
-                    const val = row.render(tier, lang);
+                    const included = row.render(tier, lang);
+                    const val = included === true && row.needsVbee && !vbeeReady ? t("Sắp có", "Coming soon") : included;
                     return (
                       <td key={tier} className="p-4 text-center font-mono-tech">
                         {val === true ? (

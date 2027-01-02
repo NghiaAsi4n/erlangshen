@@ -147,6 +147,7 @@ export const api = {
       body: payload,
       requiresAuth: Boolean(getAccessToken()),
     }),
+  getVoices: () => request<{ items: Array<{ id: string; provider: "vbee" | "edge-tts" }> }>("/ai/voices"),
   getPresets: () => request<{ items: PromptPreset[] }>("/ai/presets"),
   detectLocale: () => request<{ language: LangCode; theme: ThemeMode }>("/locale/detect"),
 

@@ -512,7 +512,7 @@ export function StudioArtifactPanel({
         {tab === "voice" && (
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-[12px] text-muted">Giọng đọc (Vbee / Edge-TTS)</label>
+              <label className="mb-1.5 block text-[12px] text-muted">Giọng đọc</label>
               <select
                 value={voiceId}
                 onChange={(e) => {

@@ -44,8 +44,8 @@ const CAPABILITIES = [
     thumb: "/cinema/eternalsunshine.jpg",
   },
   {
-    eyebrowVi: "FFmpeg cục bộ + giọng đọc Vbee neural",
-    eyebrowEn: "Local FFmpeg + Vbee neural voice",
+    eyebrowVi: "FFmpeg cục bộ + giọng đọc neural",
+    eyebrowEn: "Local FFmpeg + neural voice",
     titleVi: "HIỆN THỰC Ý TƯỞNG",
     titleEn: "IDEA REALIZATION",
     descVi: "Biến thước phim gốc thành video kể chuyện có lồng tiếng, sẵn sàng xuất MP4.",
@@ -84,8 +84,8 @@ const WORKFLOW_STEPS = [
     num: "04",
     titleVi: "TẠO GIỌNG ĐỌC",
     titleEn: "VOICE GEN",
-    descVi: "Biến kịch bản thành giọng đọc tự nhiên. Chọn giọng Vbee hoặc Edge-TTS, chỉnh tốc độ và căn khớp với từng phân cảnh.",
-    descEn: "Turn your script into natural-sounding narration. Choose your Vbee voice, adjust the pace, and align narration with every scene.",
+    descVi: "Biến kịch bản thành giọng đọc tự nhiên. Chọn giọng, chỉnh tốc độ và căn khớp với từng phân cảnh.",
+    descEn: "Turn your script into natural-sounding narration. Choose a voice, adjust the pace, and align narration with every scene.",
     img: "/cinema/beforemidnight.jpg",
   },
   {

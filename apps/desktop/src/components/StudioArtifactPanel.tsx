@@ -26,7 +26,7 @@ import type {
 import type { PlanEntitlements } from "@erlangshen/contracts";
 import type { DialogueLine } from "../types";
 import { t } from "../i18n";
-import { exportRefusal, sceneDialogue } from "../studio";
+import { exportRefusal, localName, sceneDialogue, voiceLabel } from "../studio";
 
 interface StudioArtifactPanelProps {
   projectName: string;
@@ -467,7 +467,7 @@ export function StudioArtifactPanel({
                 <option value="">{t("Không dùng preset", "No preset")}</option>
                 {presets.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.code} · {p.name} ({p.default_tempo}x)
+                    {p.code} · {localName(p.name)} ({p.default_tempo}x)
                   </option>
                 ))}
               </select>
@@ -524,7 +524,7 @@ export function StudioArtifactPanel({
               >
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.name}
+                    {voiceLabel(v.name)}
                   </option>
                 ))}
               </select>

@@ -1,8 +1,8 @@
 import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { pickGreeting } from "./greeting";
-import { setLang } from "./i18n";
-import { exportRefusal, isOlderVersion, quotaUsage, readIntent, sceneDialogue, withUniqueIds } from "./studio";
+import { retranslate, setLang, t } from "./i18n";
+import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, voiceLabel, withUniqueIds } from "./studio";
 import type { StudioProject } from "./types";
 
 describe("studio", () => {
@@ -39,6 +39,38 @@ describe("studio", () => {
     setLang("en");
     expect(quotaUsage({ remaining: 50, limit: 50 }, new Date(2026, 11, 31))).toEqual({ percent: 0, resets: "Jan 1" });
     expect(exportRefusal(PLAN_ENTITLEMENTS.free, "720p")).toContain("Upgrade to Plus");
+  });
+
+  it("moves saved default names to the new language and keeps the user's own", () => {
+    const card = { id: "m", role: "assistant" as const, content: "", timestamp: "", artifactCard: { title: "Tách cảnh", subtitle: "12 cảnh", tab: "scenes" as const } };
+    const project = (name: string, title: string) => ({
+      id: "p", name, serverLabel: "", online: true,
+      chats: [{ id: "c", title, updatedAt: "", videoPath: "", messages: [card], scenes: [], scriptText: "" }],
+    });
+    setLang("en");
+    const english = localizeProject(project("Dự án đầu tiên", "Phiên dựng phim mới"));
+    expect([english.name, english.chats[0].title]).toEqual(["First project", "New film session"]);
+    expect(english.chats[0].messages[0].artifactCard).toMatchObject({ title: "Scenes", subtitle: "12 scenes" });
+    expect(localizeProject(project("Phim cưới Hoài", "Dựng phim Tết")).name).toBe("Phim cưới Hoài");
+    setLang("vi");
+    expect(localizeProject(english)).toEqual(project("Dự án đầu tiên", "Phiên dựng phim mới"));
+    expect(localizeProject(project("Studio Project 2", "")).name).toBe("Dự án 2");
+  });
+
+  it("translates a status that is still on screen", () => {
+    const status = t("Đang tách cảnh...", "Detecting scenes...");
+    const failed = `${t("Không thể tách cảnh", "Could not detect scenes")} (HTTP 500)`;
+    setLang("en");
+    expect(retranslate(status)).toBe("Detecting scenes...");
+    expect(retranslate(failed)).toBe("Could not detect scenes (HTTP 500)");
+    expect(retranslate("ffmpeg exited with code 1")).toBe("ffmpeg exited with code 1");
+  });
+
+  it("translates what a voice is, not who it is", () => {
+    setLang("en");
+    expect(voiceLabel("Edge-TTS — Nam Minh (Tiếng Việt · Nam)")).toBe("Edge-TTS — Nam Minh (Vietnamese · Male)");
+    setLang("vi");
+    expect(voiceLabel("Edge-TTS — Christopher (Cinematic EN)")).toBe("Edge-TTS — Christopher (Tiếng Anh · Điện ảnh)");
   });
 
   it("has an English greeting for every day, hour and weather", () => {

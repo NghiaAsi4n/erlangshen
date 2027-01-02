@@ -74,7 +74,8 @@ interface TitleBarProps {
   projects: StudioProject[];
   chatActions: ChatActions;
   busyChatId: string | null;
-  sidebarOpen: boolean;
+  /** Null while the sidebar is closed. */
+  sidebarWidth: number | null;
   studioOpen: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -94,7 +95,7 @@ export function TitleBar({
   projects,
   chatActions,
   busyChatId,
-  sidebarOpen,
+  sidebarWidth,
   studioOpen,
   canGoBack,
   canGoForward,
@@ -115,12 +116,13 @@ export function TitleBar({
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center select-none">
       <div
         data-tauri-drag-region
-        className={`flex h-full shrink-0 items-center gap-0.5 px-2 ${sidebarOpen ? "w-[248px] border-r border-line bg-rail" : ""}`}
+        style={{ width: sidebarWidth ?? undefined }}
+        className={`flex h-full shrink-0 items-center gap-0.5 px-2 ${sidebarWidth !== null ? "border-r border-line bg-rail" : ""}`}
       >
         <Menu label="Menu" trigger={<MenuIcon className="h-4 w-4" />} triggerClassName={ICON_BUTTON} side="bottom">
           {(close) => (
             <>
-              <MenuItem icon={Plus} label={t("Phiên mới", "New session")} onClick={() => { close(); onNewChat(); }} />
+              <MenuItem icon={Plus} label={t("Phiên mới", "New session")} trailing="Ctrl+N" onClick={() => { close(); onNewChat(); }} />
               <MenuItem icon={FolderPlus} label={t("Dự án mới", "New project")} onClick={() => { close(); onNewProject(); }} />
               <MenuDivider />
               <MenuItem icon={Upload} label={t("Nhập .esproj", "Import .esproj")} onClick={() => { close(); onImport(); }} />
@@ -128,7 +130,7 @@ export function TitleBar({
             </>
           )}
         </Menu>
-        <button type="button" title={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-label={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-pressed={sidebarOpen} onClick={onToggleSidebar} className={ICON_BUTTON}>
+        <button type="button" title={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-label={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-pressed={sidebarWidth !== null} onClick={onToggleSidebar} className={ICON_BUTTON}>
           <PanelLeft className="h-4 w-4" />
         </button>
         <button type="button" title={t("Phiên trước", "Previous session")} aria-label={t("Phiên trước", "Previous session")} disabled={!canGoBack} onClick={onBack} className={ICON_BUTTON}>

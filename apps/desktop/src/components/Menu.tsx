@@ -23,7 +23,7 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [maxHeight, setMaxHeight] = useState<number>();
-  const [position, setPosition] = useState<{ left: number; top: number }>();
+  const [position, setPosition] = useState<{ left: number; top: number; minWidth?: number }>();
 
   // Scroll inside the popover rather than run past the window edge
   useLayoutEffect(() => {
@@ -34,8 +34,11 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
         const box = popoverRef.current!;
         const below = rect.bottom + 4;
         const fits = below + box.offsetHeight <= window.innerHeight - 8;
+        // Aligned right, it ends under the trigger and stays as narrow as the space to its left
+        const room = rect.right - 8;
         setPosition({
-          left: Math.min(rect.left, window.innerWidth - box.offsetWidth - 8),
+          left: align === "right" ? Math.max(8, rect.right - Math.min(box.offsetWidth, room)) : Math.min(rect.left, window.innerWidth - box.offsetWidth - 8),
+          minWidth: align === "right" ? Math.min(220, room) : undefined,
           top: fits ? below : Math.max(8, rect.top - 4 - box.offsetHeight),
         });
       }
@@ -44,7 +47,7 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [open, side, floating]);
+  }, [open, side, align, floating]);
 
   useEffect(() => {
     if (!open) return;

@@ -9,6 +9,7 @@ import { Hound } from "./components/Hound";
 import { SeasonScene } from "./components/SeasonScene";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
+import { sidebarWidth } from "./components/SidebarResizer";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
@@ -84,6 +85,7 @@ const TOKEN_STORAGE_KEY = "erlangshen_desktop_token";
 const REFRESH_STORAGE_KEY = "erlangshen_desktop_refresh_token";
 const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
 const EMAIL_STORAGE_KEY = "erlangshen_desktop_user_email";
+const SIDEBAR_WIDTH_STORAGE_KEY = "erlangshen_desktop_sidebar_width";
 const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
 
 /** Used until the server answers. It adds Vbee voices when it has credentials for them. */
@@ -177,6 +179,9 @@ export function App() {
   const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => firstChat(loadInitialProjects()[0]).id);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [railWidth, setRailWidth] = useState(() => sidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)));
+  /** Null while the search box is closed. */
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactTab, setArtifactTab] = useState<ArtifactTab>("scenes");
 
@@ -482,12 +487,26 @@ export function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // Keyboard shortcuts for Undo / Redo and Settings
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(railWidth));
+  }, [railWidth]);
+
+  // Keyboard shortcuts for New session, Search, Settings and Undo / Redo
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key === ",") {
         e.preventDefault();
         setDialog("settings");
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && ["n", "k"].includes(e.key.toLowerCase())) {
+        e.preventDefault(); // the web view would open a window of its own
+        if (e.repeat || dialog) return;
+        if (e.key.toLowerCase() === "n") handleNewChat();
+        else {
+          setSidebarOpen(true);
+          setSearchQuery((query) => query ?? "");
+          requestAnimationFrame(() => document.getElementById("sidebar-search")?.focus());
+        }
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -1213,7 +1232,7 @@ export function App() {
         projects={projects}
         chatActions={chatActions}
         busyChatId={busyChatId}
-        sidebarOpen={sidebarOpen}
+        sidebarWidth={sidebarOpen ? railWidth : null}
         studioOpen={artifactOpen}
         canGoBack={historyTarget(-1) >= 0}
         canGoForward={historyTarget(1) >= 0}
@@ -1255,6 +1274,10 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         {sidebarOpen && (
           <Sidebar
+            width={railWidth}
+            onResize={setRailWidth}
+            query={searchQuery}
+            onChangeQuery={setSearchQuery}
             projects={projects}
             activeProjectId={activeProject.id}
             activeChatId={activeChat.id}

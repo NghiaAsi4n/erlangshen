@@ -20,10 +20,11 @@ interface ChatMenuProps {
   busy: boolean;
   onRename: () => void;
   triggerClassName?: string;
+  align?: "left" | "right";
 }
 
 /** The "..." button of a session. Its letter shortcuts work while the menu is open. */
-export function ChatMenu({ chat, projectId, projects, actions, busy, onRename, triggerClassName = "" }: ChatMenuProps) {
+export function ChatMenu({ chat, projectId, projects, actions, busy, onRename, triggerClassName = "", align = "left" }: ChatMenuProps) {
   const others = projects.filter((p) => p.id !== projectId);
   return (
     <Menu
@@ -31,6 +32,7 @@ export function ChatMenu({ chat, projectId, projects, actions, busy, onRename, t
       trigger={<Ellipsis className="h-4 w-4" />}
       triggerClassName={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink ${triggerClassName}`}
       side="bottom"
+      align={align}
       floating
       hasSubmenus
     >

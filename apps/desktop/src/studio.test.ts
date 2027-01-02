@@ -1,5 +1,6 @@
 import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
 import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
@@ -113,6 +114,10 @@ describe("studio", () => {
     const chat = { id: "c", title: "Phiên dựng phim mới", renamed: true, updatedAt: "", videoPath: "", messages: [], scenes: [], scriptText: "" };
     setLang("en");
     expect(localizeProject({ id: "p", name: "", serverLabel: "", online: true, chats: [chat] }).chats[0].title).toBe("Phiên dựng phim mới");
+  });
+
+  it("keeps the sidebar width within limits", () => {
+    expect([null, "abc", "300", 10, 9999].map(sidebarWidth)).toEqual([248, 248, 300, 220, 340]);
   });
 
   it("compares versions by number", () => {

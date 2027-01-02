@@ -2,7 +2,8 @@ import { useState } from "react";
 import {
   ChevronDown,
   Download,
-  FolderPlus,
+  Ellipsis,
+  Folders,
   Plus,
   Search,
   Trash2,
@@ -14,8 +15,16 @@ import type { EngineCapabilities, ProjectChat, StudioProject } from "../types";
 import { t } from "../i18n";
 import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 import { ChatMenu, TitleInput, type ChatActions } from "./ChatMenu";
+import { Menu, MenuItem } from "./Menu";
+import { SidebarResizer } from "./SidebarResizer";
+import { firstChat } from "../studio";
 
 interface SidebarProps extends AccountMenuProps {
+  width: number;
+  onResize: (width: number) => void;
+  /** Null while the search box is closed. */
+  query: string | null;
+  onChangeQuery: (query: string | null) => void;
   projects: StudioProject[];
   activeProjectId: string;
   activeChatId: string;
@@ -32,17 +41,23 @@ interface SidebarProps extends AccountMenuProps {
 }
 
 const ROW = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-ink hover:bg-hover";
+const NAV_ICON = "h-[17px] w-[17px] shrink-0";
 
-function NavButton({ icon: Icon, label, primary, onClick }: { icon: LucideIcon; label: string; primary?: boolean; onClick: () => void }) {
+function NavButton({ icon: Icon, label, shortcut, onClick }: { icon: LucideIcon; label: string; shortcut: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={`${ROW} ${primary ? "bg-active hover:bg-active" : ""}`}>
-      <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={1.75} />
-      <span className="truncate">{label}</span>
+    <button type="button" aria-keyshortcuts={shortcut.replace("Ctrl", "Control")} onClick={onClick} className={`group/nav ${ROW}`}>
+      <Icon className={NAV_ICON} strokeWidth={1.75} />
+      <span className="flex-1 truncate">{label}</span>
+      <span className="shrink-0 text-[12.5px] text-faint opacity-0 group-hover/nav:opacity-100 group-focus-visible/nav:opacity-100">{shortcut}</span>
     </button>
   );
 }
 
 export function Sidebar({
+  width,
+  onResize,
+  query,
+  onChangeQuery: setQuery,
   projects,
   activeProjectId,
   activeChatId,
@@ -59,8 +74,6 @@ export function Sidebar({
   ...account
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  /** null while the search box is closed. */
-  const [query, setQuery] = useState<string | null>(null);
 
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -114,6 +127,7 @@ export function Sidebar({
           actions={chatActions}
           busy={chat.id === busyChatId}
           onRename={() => setRenamingId(chat.id)}
+          align="right"
           triggerClassName="opacity-0 group-hover/chat:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
         />
       </div>
@@ -121,15 +135,17 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-line bg-rail select-none">
+    <aside style={{ width }} className="relative flex h-full shrink-0 flex-col border-r border-line bg-rail select-none">
+      <SidebarResizer width={width} onResize={onResize} />
       <nav className="space-y-0.5 px-2 pt-2">
-        <NavButton icon={Plus} label={t("Phiên mới", "New session")} primary onClick={onNewChat} />
+        <NavButton icon={Plus} label={t("Phiên mới", "New session")} shortcut="Ctrl+N" onClick={onNewChat} />
         {query === null ? (
-          <NavButton icon={Search} label={t("Tìm kiếm", "Search")} onClick={() => setQuery("")} />
+          <NavButton icon={Search} label={t("Tìm kiếm", "Search")} shortcut="Ctrl+K" onClick={() => setQuery("")} />
         ) : (
           <div className="flex h-9 items-center gap-3 rounded-lg border border-line bg-canvas px-2.5 focus-within:border-link">
             <Search className="h-[17px] w-[17px] shrink-0 text-muted" strokeWidth={1.75} />
             <input
+              id="sidebar-search"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -145,9 +161,68 @@ export function Sidebar({
             </button>
           </div>
         )}
-        <NavButton icon={FolderPlus} label={t("Dự án mới", "New project")} onClick={onNewProject} />
-        <NavButton icon={Upload} label={t("Nhập .esproj", "Import .esproj")} onClick={onImport} />
-        <NavButton icon={Download} label={t("Xuất .esproj", "Export .esproj")} onClick={onExport} />
+        <div className="group/nav relative flex items-center rounded-lg hover:bg-hover">
+          <Menu
+            label={t("Dự án", "Projects")}
+            trigger={
+              <>
+                <Folders className={NAV_ICON} strokeWidth={1.75} />
+                <span className="truncate">{t("Dự án", "Projects")}</span>
+              </>
+            }
+            triggerClassName={ROW}
+            side="bottom"
+            className="min-w-0 flex-1"
+            popoverClassName="w-full min-w-0!"
+          >
+            {(close) =>
+              projects.map((p) => (
+                <MenuItem
+                  key={p.id}
+                  label={p.name}
+                  checked={p.id === activeProjectId}
+                  onClick={() => {
+                    close();
+                    if (p.id !== activeProjectId) onSelectChat(p.id, firstChat(p).id);
+                  }}
+                />
+              ))
+            }
+          </Menu>
+          <button
+            type="button"
+            aria-label={t("Tạo dự án", "Create project")}
+            onClick={onNewProject}
+            className="peer absolute right-1 flex h-7 w-7 items-center justify-center rounded-md text-ink opacity-0 group-hover/nav:opacity-100 hover:bg-active focus-visible:opacity-100"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          <span
+            role="tooltip"
+            className="pointer-events-none absolute right-0 bottom-full z-50 mb-1 rounded-md bg-ink px-2 py-1 text-[12.5px] whitespace-nowrap text-white opacity-0 transition-opacity peer-hover:opacity-100 peer-focus-visible:opacity-100"
+          >
+            {t("Tạo dự án", "Create project")}
+          </span>
+        </div>
+        <Menu
+          label={t("Thêm", "More")}
+          trigger={
+            <>
+              <Ellipsis className={NAV_ICON} strokeWidth={1.75} />
+              <span className="truncate">{t("Thêm", "More")}</span>
+            </>
+          }
+          triggerClassName={ROW}
+          side="bottom"
+          popoverClassName="w-full min-w-0!"
+        >
+          {(close) => (
+            <>
+              <MenuItem icon={Upload} label={t("Nhập .esproj", "Import .esproj")} onClick={() => { close(); onImport(); }} />
+              <MenuItem icon={Download} label={t("Xuất .esproj", "Export .esproj")} onClick={() => { close(); onExport(); }} />
+            </>
+          )}
+        </Menu>
       </nav>
 
       <div className="mt-4 flex-1 space-y-3 overflow-y-auto px-2 pb-3">

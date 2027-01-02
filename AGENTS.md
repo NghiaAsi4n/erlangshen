@@ -32,8 +32,8 @@ Assume another agent is working in this repository unless the user says otherwis
 
 ## 2. Commits and merging
 
-The repository lives on GitLab, and the remote `origin` points there. The remote `github` is the old home:
-do not push to it.
+The repository lives on GitLab, and the remote `origin` points there. The remote `github` is a mirror: push
+only `main` to it, and only after GitLab has it.
 
 The user has approved this flow in advance. When a task is finished, commit, push and merge it without
 asking and without leaving a manual step for the user.
@@ -59,7 +59,8 @@ Leave other changes where they are: do not commit, stash, revert or delete them.
    change does not need are left out of the pipeline; that is not a skipped check.
 3. Run `git push origin HEAD:main`. It only fast-forwards; if it is rejected, `main` has moved, so start
    again from step 1. Never push a commit to `main` that CI has not passed, except as described below.
-4. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has
+4. Run `git push github origin/main:main` so that the mirror matches.
+5. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has
    no uncommitted changes.
 
 **While GitLab refuses to run CI:** until the account is verified, a pipeline fails without starting any job,

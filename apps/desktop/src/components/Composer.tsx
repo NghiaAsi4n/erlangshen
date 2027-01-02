@@ -94,7 +94,7 @@ export function Composer({
 
   return (
     <div className="w-full">
-      <div className="rounded-[20px] border border-edge bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition-colors hover:bg-rail focus-within:border-[#c4c4bf]">
+      <div className="rounded-[20px] border border-edge bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow] duration-200 hover:border-[color-mix(in_srgb,var(--color-edge),var(--color-ink)_8%)] hover:shadow-[0_2px_18px_rgba(0,0,0,0.09)] focus-within:border-[color-mix(in_srgb,var(--color-edge),var(--color-ink)_12%)] focus-within:shadow-[0_2px_18px_rgba(0,0,0,0.08)]">
         <textarea
           rows={2}
           value={prompt}

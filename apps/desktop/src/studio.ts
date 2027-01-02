@@ -16,6 +16,17 @@ export function sceneDialogue(scene: Pick<SceneItem, "start_ms" | "end_ms">, lin
     .slice(0, MAX_TRANSCRIPT_CHARS);
 }
 
+/**
+ * The narration of each selected scene, or null when the script cannot be matched to them.
+ * A script has one paragraph per scene, in the order of the timeline.
+ */
+export function narrationByScene(script: string, scenes: SceneItem[]): Array<{ scene: SceneItem; text: string }> | null {
+  const paragraphs = script.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const selected = scenes.filter((s) => s.selected);
+  if (!paragraphs.length || paragraphs.length !== selected.length) return null;
+  return selected.map((scene, i) => ({ scene, text: paragraphs[i] }));
+}
+
 export type Intent = "scenes" | "dialogue" | "script" | "voice";
 
 /** The chat box runs one of four studio steps; anything unclear is a request for a script. */

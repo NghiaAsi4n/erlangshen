@@ -153,7 +153,7 @@ The desktop app runs these steps; the first three happen on the user's computer 
 2. The local engine writes down the dialogue with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or reads an `.srt` / `.vtt` file.
 3. The desktop app matches each line of dialogue to its scene.
 4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Muse, Gemini or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
-5. The timeline keeps the chosen scenes, and the export mixes the voiceover over them.
+5. The timeline keeps the chosen scenes. The voiceover is recorded per scene, and the export plays each recording when its scene starts. A script with a different number of paragraphs than selected scenes is read in one go from the start instead.
 
 The model does not see the picture. For a film with little dialogue, write a short note on each scene.
 

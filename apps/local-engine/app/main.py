@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import uuid
+import wave
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -239,6 +240,7 @@ class NarrationRequest(BaseModel):
 class ClipSegment(BaseModel):
     start_ms: int = Field(ge=0)
     end_ms: int = Field(gt=0)
+    narration_path: str | None = None  # spoken from the moment this clip starts
 
     @model_validator(mode="after")
     def _must_not_be_empty(self):
@@ -251,12 +253,18 @@ class ExportRequest(BaseModel):
     source_path: str
     output_path: str
     clips: list[ClipSegment] = Field(min_length=1)
-    audio_path: str | None = None
+    audio_path: str | None = None  # one voiceover for the whole film, instead of narration per clip
     resolution: Literal["720p", "1080p", "4k"] = "1080p"
     audio_ducking: bool = True
     narration_volume: float = Field(default=1.0, ge=0.1, le=2.0)
     prefer_hwaccel: bool = True
     async_job: bool = False
+
+    @model_validator(mode="after")
+    def _one_kind_of_narration(self):
+        if self.audio_path and any(c.narration_path for c in self.clips):
+            raise ValueError("send either audio_path or narration_path per clip")
+        return self
 
     @field_validator("output_path")
     @classmethod
@@ -531,6 +539,40 @@ def save_narration(project_id: str, req: NarrationRequest):
     return {"audio_path": str(target), "duration_ms": media_duration_ms(probe)}
 
 
+def _build_narration_track(project_id: str, clips: list[ClipSegment]) -> Path:
+    """Put the narration of every clip on one track, each where its clip starts in the finished film."""
+    rate = 48000
+    target = projects_dir() / "narration" / f"{safe_project_id(project_id)}-track-{uuid.uuid4().hex[:12]}.wav"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with wave.open(str(target), "wb") as track:
+            track.setnchannels(1)
+            track.setsampwidth(2)
+            track.setframerate(rate)
+            clip_start_ms = written = 0
+            for clip in clips:
+                if clip.narration_path:
+                    # Recordings end in up to a second of silence, which would hold up the next scene
+                    proc = subprocess.run(
+                        ["ffmpeg", "-v", "error", "-i", clip.narration_path, "-vn"]
+                        + ["-af", "areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse"]
+                        + ["-f", "s16le", "-ac", "1", "-ar", str(rate), "-"],
+                        capture_output=True,
+                    )
+                    if proc.returncode != 0:
+                        raise HTTPException(status_code=400, detail="A narration file could not be read")
+                    # A narration longer than its clip delays the next one; two voices never talk at once
+                    gap = max(0, clip_start_ms * rate // 1000 - written)
+                    track.writeframes(bytes(2 * gap))
+                    track.writeframes(proc.stdout)
+                    written += gap + len(proc.stdout) // 2
+                clip_start_ms += clip.end_ms - clip.start_ms
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return target
+
+
 def _build_export_cmd(req: ExportRequest, source_has_audio: bool) -> tuple[list[str], int, str]:
     width, height = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}[req.resolution]
     encoder = "libx264"
@@ -577,7 +619,7 @@ def _build_export_cmd(req: ExportRequest, source_has_audio: bool) -> tuple[list[
     return cmd, total_ms, encoder
 
 
-def _run_export_job(job_id: str, cmd: list[str], total_ms: int, encoder: str) -> None:
+def _run_export_job(job_id: str, cmd: list[str], total_ms: int, encoder: str, track: Path | None = None) -> None:
     with JOBS_LOCK:
         JOBS[job_id]["status"] = "running"
     try:
@@ -605,14 +647,18 @@ def _run_export_job(job_id: str, cmd: list[str], total_ms: int, encoder: str) ->
         with JOBS_LOCK:
             JOBS[job_id]["status"] = "failed"
             JOBS[job_id]["error"] = str(exc)
+    finally:
+        if track:
+            track.unlink(missing_ok=True)
 
 
 @app.post("/projects/{project_id}/export")
 def export_timeline(project_id: str, req: ExportRequest):
     require_tools("ffmpeg", "ffprobe")
     require_file(req.source_path, "Source video")
-    if req.audio_path:
-        require_file(req.audio_path, "Narration audio")
+    for path in [req.audio_path, *(c.narration_path for c in req.clips)]:
+        if path:
+            require_file(path, "Narration audio")
     target = export_target(req.output_path)
     if target.resolve() == Path(req.source_path).resolve():
         raise HTTPException(status_code=400, detail="Output path must differ from the source video")
@@ -625,6 +671,10 @@ def export_timeline(project_id: str, req: ExportRequest):
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise HTTPException(status_code=400, detail=f"Cannot create the output folder: {exc}") from exc
+    track = None
+    if any(c.narration_path for c in req.clips):
+        track = _build_narration_track(project_id, req.clips)
+        req = req.model_copy(update={"audio_path": str(track)})
     cmd, total_ms, encoder = _build_export_cmd(req, has_stream(probe, "audio"))
 
     if req.async_job:
@@ -642,11 +692,15 @@ def export_timeline(project_id: str, req: ExportRequest):
                 "error": None,
                 "created_at": time.time(),
             }
-        thread = threading.Thread(target=_run_export_job, args=(job_id, cmd, total_ms, encoder), daemon=True)
+        thread = threading.Thread(target=_run_export_job, args=(job_id, cmd, total_ms, encoder, track), daemon=True)
         thread.start()
         return {"job_id": job_id, "status": "queued", "stream_url": f"/jobs/{job_id}/stream"}
 
-    proc = run_tool(cmd)
+    try:
+        proc = run_tool(cmd)
+    finally:
+        if track:
+            track.unlink(missing_ok=True)
     if proc.returncode != 0:
         raise HTTPException(status_code=500, detail=f"FFmpeg export failed: {proc.stderr[-400:]}")
     return {

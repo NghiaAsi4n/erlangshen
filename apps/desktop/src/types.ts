@@ -6,6 +6,13 @@ export interface SceneItem {
   selected: boolean;
 }
 
+/** The voiceover of one scene. */
+export interface NarrationPart {
+  scene: number;
+  path: string;
+  durationMs: number;
+}
+
 /** One spoken line of the film, from speech recognition or a subtitle file. */
 export interface DialogueLine {
   start_ms: number;
@@ -53,8 +60,8 @@ export interface ProjectChat {
   language?: "vi" | "en";
   targetDurationSec?: number;
   exportSettings?: ExportSettings;
-  /** Synthesized voiceover saved by the local engine. */
-  narration?: { path: string; durationMs: number };
+  /** Synthesized voiceover saved by the local engine: one recording per scene, or a single one for the whole film. */
+  narration?: { durationMs: number; path?: string; parts?: NarrationPart[] };
 }
 
 export interface StudioProject {

@@ -1,3 +1,5 @@
+import base64
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -183,6 +185,46 @@ def test_voice_returns_audio_or_refunds(monkeypatch, ledger):
     monkeypatch.setattr(main, "_edge_tts", fail)
     assert client.post("/ai/voice/synthesize", json=body, headers=TRUSTED).status_code == 502
     assert sum(ledger) == ok.json()["credits_used"]
+
+
+def test_voice_records_each_scene_in_order_for_the_price_of_one_script(monkeypatch, ledger):
+    parts = [f"cảnh số {i}" for i in range(8)]
+    monkeypatch.setattr(main, "_edge_tts", lambda text, voice, speed: text.encode())
+    body = client.post("/ai/voice/synthesize", json={"parts": parts}, headers=TRUSTED).json()
+    heard = [base64.b64decode(url.split(",")[1]).decode() for url in body["parts"]]
+    assert heard == parts
+    assert base64.b64decode(body["audio_data_url"].split(",")[1]).decode() == "".join(parts)
+    assert ledger == [2]
+
+    def fail_on_the_last(text, voice, speed):
+        if text == parts[-1]:
+            raise main.ProviderError("down")
+        return b"mp3"
+
+    monkeypatch.setattr(main, "_edge_tts", fail_on_the_last)
+    assert client.post("/ai/voice/synthesize", json={"parts": parts}, headers=TRUSTED).status_code == 502
+    assert sum(ledger) == 2
+
+
+@pytest.mark.parametrize("body", [{}, {"text": "a", "parts": ["b"]}, {"parts": ["a", " "]}, {"parts": ["a" * 6000] * 2}])
+def test_voice_needs_either_a_text_or_parts(ledger, body):
+    assert client.post("/ai/voice/synthesize", json=body, headers=TRUSTED).status_code == 422
+    assert ledger == []
+
+
+def test_script_has_one_paragraph_per_scene_that_fits_the_scene(monkeypatch, ledger):
+    prompts = []
+
+    def post(url, **kw):
+        prompts.append(kw["json"]["contents"][0]["parts"][0]["text"])
+        return gemini('[{"scene": 1, "narration": "Mở\\n\\nđầu"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main.httpx, "post", post)
+    scenes = [{"index": 1, "start_ms": 0, "end_ms": 10000}]
+    body = client.post("/ai/script/generate", json={**SCRIPT, "scenes": scenes}, headers=TRUSTED).json()
+    assert body["full_script"] == "Mở đầu"
+    assert "at most 26 words" in prompts[0]
 
 
 def test_dropped_voice_connection_is_retried(monkeypatch):

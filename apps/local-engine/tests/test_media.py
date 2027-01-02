@@ -75,7 +75,7 @@ def color_at(path: str, second: float) -> str:
 def export(media: Path, clips, source="film.mp4", **options) -> str:
     request = ExportRequest(
         source_path=str(media / source), output_path="out.mp4", resolution="720p", prefer_hwaccel=False,
-        clips=[{"start_ms": a, "end_ms": b} for a, b in clips], **options,
+        clips=[dict(zip(("start_ms", "end_ms", "narration_path"), clip)) for clip in clips], **options,
     )
     return export_timeline("prj", request)["output_path"]
 
@@ -112,6 +112,23 @@ def test_short_narration_does_not_cut_the_film(media):
     assert -60 < ducked < loudness(export(media, [(0, 6000)]), TONES["blue"], 5) - 8
 
 
+def test_each_narration_starts_with_its_scene(media, projects):
+    voice = str(media / "voice.mp3")  # 1 s long
+    out = export(media, [(0, 2000), (2000, 4000, voice), (4000, 6000, voice)])
+    spoken = [loudness(out, VOICE_HZ, at, 0.7) for at in (2.1, 4.1)]
+    silent = [loudness(out, VOICE_HZ, at, 0.7) for at in (0.1, 1.2, 3.2, 5.2)]
+    assert min(spoken) > max(silent) + 20
+    assert abs(media_duration_ms(probe_media(out)) - 6000) < 150
+    # The track is only needed while exporting
+    assert not list((projects / "narration").iterdir())
+
+
+def test_long_narration_delays_the_next_one_instead_of_talking_over_it(media):
+    voice = str(media / "voice.mp3")
+    out = export(media, [(0, 500, voice), (2000, 5000, voice)], source="silent.mp4")
+    assert loudness(out, VOICE_HZ, 1.1, 0.7) > loudness(out, VOICE_HZ, 2.3, 0.7) + 20
+
+
 def test_silent_source_exports_with_and_without_narration(media):
     assert not has_stream(probe_media(export(media, [(0, 2000)], source="silent.mp4")), "audio")
     out = export(media, [(0, 3000)], source="silent.mp4", audio_path=str(media / "voice.mp3"))
@@ -124,7 +141,7 @@ def test_bad_media_is_rejected(media, projects):
         save_narration("prj", NarrationRequest(audio_data_url="data:audio/mpeg;base64,bm90IGF1ZGlv"))
     assert exc.value.status_code == 400
     assert not list((projects / "narration").iterdir())
-    for clips, options in [([(9000, 9500)], {}), ([(0, 1000)], {"audio_path": "missing.mp3"})]:
+    for clips, options in [([(9000, 9500)], {}), ([(0, 1000)], {"audio_path": "missing.mp3"}), ([(0, 1000, "missing.mp3")], {})]:
         with pytest.raises(HTTPException) as exc:
             export(media, clips, **options)
         assert exc.value.status_code in (400, 404)

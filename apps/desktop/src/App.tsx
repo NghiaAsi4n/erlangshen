@@ -20,7 +20,7 @@ import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
 import { useZoom } from "./zoom";
 import { getLang, locale, retranslate, setLang, t } from "./i18n";
-import { exportRefusal, firstChat, isOlderVersion, localizeProject, modelLabel, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
+import { exportRefusal, firstChat, isOlderVersion, localizeProject, modelLabel, narrationByScene, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
 import type {
   ArtifactTab,
@@ -29,6 +29,7 @@ import type {
   EngineCapabilities,
   ExportSettings,
   ModelOption,
+  NarrationPart,
   PresetOption,
   ProjectChat,
   SceneItem,
@@ -928,7 +929,8 @@ export function App() {
     );
     const scenes = data.scenes.map((s) => ({ ...s, selected: true }));
     pushUndoSnapshot();
-    updateActiveChat((c) => ({ ...c, scenes, durationMs: data.duration_ms }));
+    // The recordings belong to the previous scenes
+    updateActiveChat((c) => ({ ...c, scenes, durationMs: data.duration_ms, narration: undefined }));
     return scenes;
   }
 
@@ -1045,12 +1047,13 @@ export function App() {
     if (!activeChat.scriptText.trim()) throw new Error(t("Hãy viết kịch bản trước khi tạo giọng đọc.", "Write a script before creating a voiceover."));
     setVoiceStatus(t("Đang tạo giọng đọc...", "Creating the voiceover..."));
     setVoiceAudioUrl(null);
+    const byScene = narrationByScene(activeChat.scriptText, activeChat.scenes);
     try {
-      const { audio_data_url } = await readJson<{ audio_data_url: string }>(
+      const { audio_data_url, parts: recordings } = await readJson<{ audio_data_url: string; parts: string[] }>(
         await apiFetch("/ai/voice/synthesize", {
           method: "POST",
           body: JSON.stringify({
-            text: activeChat.scriptText,
+            ...(byScene ? { parts: byScene.map((p) => p.text) } : { text: activeChat.scriptText }),
             provider: voiceProvider,
             voice_id: voiceId,
             speed: voiceSpeed,
@@ -1060,13 +1063,38 @@ export function App() {
       );
       setVoiceAudioUrl(audio_data_url);
       fetchEntitlements();
-      // The export runs in the local engine, which needs the voiceover as a file
-      const saved = await readJson<{ audio_path: string; duration_ms: number }>(
-        await engineFetch(`/projects/${activeProject.id}/narration`, { audio_data_url }),
-        t("Không thể lưu giọng đọc", "Could not save the voiceover"),
+      // The export runs in the local engine, which needs the voiceover as files
+      const save = async (audio: string) =>
+        readJson<{ audio_path: string; duration_ms: number }>(
+          await engineFetch(`/projects/${activeProject.id}/narration`, { audio_data_url: audio }),
+          t("Không thể lưu giọng đọc", "Could not save the voiceover"),
+        );
+      if (!byScene) {
+        const saved = await save(audio_data_url);
+        updateActiveChat((c) => ({ ...c, narration: { path: saved.audio_path, durationMs: saved.duration_ms } }));
+        setVoiceStatus(
+          t(
+            `Sẵn sàng (${(saved.duration_ms / 1000).toFixed(1)}s), nhưng sẽ đọc liền từ đầu phim. Để lời khớp từng cảnh, hãy viết mỗi cảnh đã chọn một đoạn, cách nhau một dòng trống, rồi tạo lại giọng đọc.`,
+            `Ready (${(saved.duration_ms / 1000).toFixed(1)}s), but it will play in one go from the start of the film. To match the scenes, write one paragraph per selected scene with a blank line between them, then create the voiceover again.`,
+          ),
+        );
+        return;
+      }
+      const parts: NarrationPart[] = [];
+      for (const [i, { scene }] of byScene.entries()) {
+        const saved = await save(recordings[i]);
+        parts.push({ scene: scene.index, path: saved.audio_path, durationMs: saved.duration_ms });
+      }
+      const seconds = (parts.reduce((sum, p) => sum + p.durationMs, 0) / 1000).toFixed(1);
+      updateActiveChat((c) => ({ ...c, narration: { parts, durationMs: parts.reduce((sum, p) => sum + p.durationMs, 0) } }));
+      // Recordings end in up to a second of silence, which the export removes
+      const tooLong = byScene.filter(({ scene }, i) => parts[i].durationMs - 1000 > scene.end_ms - scene.start_ms).map(({ scene }) => scene.index);
+      setVoiceStatus(
+        t(`Sẵn sàng (${seconds}s) · mỗi đoạn sẽ vang lên khi cảnh của nó bắt đầu`, `Ready (${seconds}s) · each paragraph is spoken when its scene starts`) +
+          (tooLong.length
+            ? t(`. Lời dài hơn cảnh ${tooLong.join(", ")}, nên đoạn sau sẽ vào trễ; hãy rút gọn nếu cần.`, `. The text is longer than scene ${tooLong.join(", ")}, so what follows starts late; shorten it if needed.`)
+            : ""),
       );
-      updateActiveChat((c) => ({ ...c, narration: { path: saved.audio_path, durationMs: saved.duration_ms } }));
-      setVoiceStatus(t(`Sẵn sàng (${(saved.duration_ms / 1000).toFixed(1)}s) · sẽ được ghép khi xuất video`, `Ready (${(saved.duration_ms / 1000).toFixed(1)}s) · added when you export`));
     } catch (err) {
       setVoiceStatus(errorText(err));
       throw err;
@@ -1076,7 +1104,11 @@ export function App() {
   async function exportVideo() {
     const clips = activeChat.scenes
       .filter((s) => s.selected)
-      .map((s) => ({ start_ms: s.start_ms, end_ms: s.end_ms }));
+      .map((s) => ({
+        start_ms: s.start_ms,
+        end_ms: s.end_ms,
+        narration_path: activeChat.narration?.parts?.find((p) => p.scene === s.index)?.path,
+      }));
     if (!engine.online || !activeChat.videoPath || clips.length === 0) {
       setExportProgress(null);
       setExportStatus(

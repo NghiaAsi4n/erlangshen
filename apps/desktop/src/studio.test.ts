@@ -4,7 +4,7 @@ import { savedMark } from "./components/PixelMark";
 import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
-import { chatTime, exportRefusal, isOlderVersion, localizeProject, modelLabel, quotaUsage, readIntent, sceneDialogue, takeChat, timeAgo, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
+import { chatTime, exportRefusal, isOlderVersion, localizeProject, modelLabel, narrationByScene, quotaUsage, readIntent, sceneDialogue, takeChat, timeAgo, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
 import { zoomFactor, zoomLevelAfter } from "./zoom";
 import type { StudioProject } from "./types";
 
@@ -28,6 +28,18 @@ describe("studio", () => {
     setLang("en");
     expect([ago(5), ago(125), ago(2 * 1440)]).toEqual(["5m ago", "2h ago", "2d ago"]);
     expect(ago(40 * 1440)).toBe("Nov 23, 2026");
+  });
+
+  it("gives each selected scene its own paragraph of the script", () => {
+    const scene = (index: number, selected = true) => ({ index, start_ms: 0, end_ms: 1000, summary: "", selected });
+    const scenes = [scene(4), scene(2, false), scene(1)];
+    expect(narrationByScene("Mở đầu.\nVẫn mở đầu.\n \n\nKết.\n", scenes)?.map((p) => [p.scene.index, p.text])).toEqual([
+      [4, "Mở đầu.\nVẫn mở đầu."],
+      [1, "Kết."],
+    ]);
+    // Nothing tells which scene a paragraph is about
+    expect(narrationByScene("Một đoạn duy nhất.", scenes)).toBeNull();
+    expect(narrationByScene("", [])).toBeNull();
   });
 
   it("writes model ids the way people do", () => {

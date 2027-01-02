@@ -19,8 +19,8 @@ const SECTIONS = [
   {
     titleVi: "03. Dữ liệu gửi qua AI Gateway",
     titleEn: "03. Data sent through the AI Gateway",
-    bodyVi: "Khi bạn yêu cầu viết kịch bản, mốc thời gian, ghi chú và lời thoại của các cảnh được gửi tới Gemini, DeepSeek (công ty tại Trung Quốc) hoặc OpenAI, tùy model được dùng. Model có nhãn \"Bên thứ ba\" đi qua một máy chủ trung gian không thuộc các hãng này. Khi bạn tạo giọng đọc, nội dung kịch bản được gửi tới Vbee hoặc Edge-TTS. Hình ảnh và âm thanh của phim không được gửi đi.",
-    bodyEn: "When you ask for a script, the times, notes and dialogue of your scenes are sent to Gemini, DeepSeek (a company in China) or OpenAI, depending on the model used. Models marked \"Third party\" go through an intermediary server that does not belong to these companies. When you create a voiceover, the script text is sent to Vbee or Edge-TTS. The picture and sound of your film are never sent.",
+    bodyVi: "Khi bạn yêu cầu viết kịch bản, mốc thời gian, ghi chú và lời thoại của các cảnh được gửi tới Gemini, DeepSeek (công ty tại Trung Quốc) hoặc OpenAI, tùy model được dùng. Một số model có thể đi qua một máy chủ trung gian không thuộc các hãng này. Khi bạn tạo giọng đọc, nội dung kịch bản được gửi tới Vbee hoặc Edge-TTS. Hình ảnh và âm thanh của phim không được gửi đi.",
+    bodyEn: "When you ask for a script, the times, notes and dialogue of your scenes are sent to Gemini, DeepSeek (a company in China) or OpenAI, depending on the model used. Some models may go through an intermediary server that does not belong to these companies. When you create a voiceover, the script text is sent to Vbee or Edge-TTS. The picture and sound of your film are never sent.",
   },
   {
     titleVi: "04. Quyền của người dùng (GDPR / CCPA / NĐ 13/2023)",

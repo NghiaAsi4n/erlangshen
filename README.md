@@ -69,6 +69,7 @@ erlang-shen/
 │   └── postgres/init.sql        # One schema and one login per microservice
 ├── scripts/
 │   ├── start-backend.ps1        # Launch all microservices + local engine in one command (Windows)
+│   ├── make-desktop-icons.mjs  # Makes the desktop icon files again from their two SVG sources
 │   ├── verify-e2e.ps1           # End-to-end live integration test suite across all 6 backend processes
 │   └── verify_persistence.py    # Checks that data on the Compose stack survives new containers
 └── docker-compose.yml           # Full container stack (PostgreSQL, 5 microservices)

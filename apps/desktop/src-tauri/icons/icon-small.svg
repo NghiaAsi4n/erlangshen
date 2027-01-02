@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+<clipPath id="t"><rect width="256" height="256" rx="58"/></clipPath>
+<filter id="s" filterUnits="userSpaceOnUse" x="-60" y="-60" width="420" height="420"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#1a0a05" flood-opacity=".38"/></filter>
+<linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1F2E3D"/><stop offset="1" stop-color="#3A5A76"/></linearGradient></defs>
+<g clip-path="url(#t)"><rect width="256" height="256" fill="url(#a)"/>
+<circle cx="128" cy="122" r="104" fill="#F8E3AE" />
+<g transform="translate(7 -3) scale(.945)">
+<g filter="url(#s)">
+<path d="M104 66C84 52 66 30 38 22C48 40 42 50 26 56C48 60 52 70 46 84C66 78 84 84 98 94Z" fill="#C5472E" />
+<g transform="matrix(-1 0 0 1 256 0)">
+<path d="M104 66C84 52 66 30 38 22C48 40 42 50 26 56C48 60 52 70 46 84C66 78 84 84 98 94Z" fill="#C5472E" /></g></g>
+<g filter="url(#s)">
+<path d="M74 126V112H182V126C184 160 180 190 160 212C148 224 138 230 128 230C118 230 108 224 96 212C76 190 72 160 74 126Z" fill="#FAF3E8" />
+<path d="M78 134C96 134 114 144 126 162L118 172C106 158 94 154 82 156Z" fill="#2A1C17" />
+<path d="M54 130C48 160 54 196 74 222C72 196 74 180 80 166L72 138Z" fill="#CF7528" />
+<g transform="matrix(-1 0 0 1 256 0)">
+<path d="M78 134C96 134 114 144 126 162L118 172C106 158 94 154 82 156Z" fill="#2A1C17" />
+<path d="M54 130C48 160 54 196 74 222C72 196 74 180 80 166L72 138Z" fill="#CF7528" /></g>
+<path d="M110 202C122 197 134 197 146 202" fill="none" stroke="#8F2C1C" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128 58C172 58 200 86 202 128L196 168C188 150 180 140 168 134C156 120 142 116 128 116C114 116 100 120 88 134C76 140 68 150 60 168L54 128C56 86 84 58 128 58Z" fill="#E9A23B" />
+<path d="M128 12C140 30 142 46 136 62H120C114 46 116 30 128 12Z" fill="#F6CF7A" />
+<path d="M98 30C96 50 104 64 118 70L110 78C94 72 86 52 98 30ZM158 30C160 50 152 64 138 70L146 78C162 72 170 52 158 30Z" fill="#F6CF7A" />
+<path d="M128 72C164.4 99.6 164.4 136.4 128 164C91.6 136.4 91.6 99.6 128 72Z" fill="#8F2C1C" />
+<path d="M128 86C151.4 105.2 151.4 130.8 128 150C104.6 130.8 104.6 105.2 128 86Z" fill="#F6CF7A" />
+<circle cx="128" cy="118" r="11" fill="#2A1C17" /></g></g>
+<path d="M0 234C10 204 44 198 62 214C78 200 104 204 112 222C130 208 156 210 164 222C180 200 214 200 224 214C240 206 252 216 256 232V256H0Z" fill="#FFFFFF" transform="translate(0 8)" filter="url(#s)"/></g></svg>

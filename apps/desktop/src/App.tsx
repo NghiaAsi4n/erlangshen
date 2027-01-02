@@ -1177,7 +1177,7 @@ export function App() {
           content: [
             res.full_script,
             res.provider === "offline-mock"
-              ? t("— Đây là bản nháp giả vì máy chủ chưa có AI key (GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit.", "— This is a mock draft because the server has no AI key (GEMINI_API_KEY or OPENAI_API_KEY). No credits were used.")
+              ? t("— Đây là bản nháp giả vì máy chủ chưa có AI key (MUSE_API_KEY, GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit.", "— This is a mock draft because the server has no AI key (MUSE_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY). No credits were used.")
               : t(`— Dùng ${res.lines.length}/${res.sceneCount} cảnh · đã trừ ${res.credits_used} AI credits (${res.provider}).`, `— Used ${res.lines.length}/${res.sceneCount} scenes · ${res.credits_used} AI credits charged (${res.provider}).`),
             res.dialogueProblem && t(`— Chưa dùng được lời thoại của phim: ${res.dialogueProblem}`, `— The film's dialogue could not be used: ${res.dialogueProblem}`),
           ]

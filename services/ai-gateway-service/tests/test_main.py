@@ -76,6 +76,47 @@ def test_live_script_keeps_the_scenes_the_model_chose_in_film_order(monkeypatch,
     assert "Ta là Nhị Lang." in prompts[0] and "Choose the ones" in prompts[0]
 
 
+def muse(content):
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+def test_muse_writes_the_script_before_any_other_provider(monkeypatch, ledger):
+    sent = []
+
+    def post(url, **kw):
+        sent.append((url, kw))
+        return muse('{"lines": [{"scene": 1, "narration": "Mở"}]}')
+
+    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main.httpx, "post", post)
+    body = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
+    assert (body["mode"], body["provider"], body["model"]) == ("live", "muse", "muse-spark-1.3")
+    assert body["full_script"] == "Mở"
+    [(url, kw)] = sent
+    assert url == "https://api.meta.ai/v1/chat/completions"
+    assert kw["headers"]["Authorization"] == "Bearer muse-key"
+    assert kw["json"]["response_format"]["type"] == "json_schema"
+
+
+@pytest.mark.parametrize("reply", [httpx.Response(403), httpx.ReadTimeout("slow"), muse(None), muse("not json"), muse("[]"),
+                                   muse('{"lines": []}'), muse('{"lines": [{"scene": 9, "narration": "Một"}]}')])
+def test_gemini_takes_over_when_muse_fails(monkeypatch, ledger, reply):
+    def post(url, **kw):
+        if "api.meta.ai" not in url:
+            return gemini('[{"scene": 1, "narration": "Mở"}]')
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main.httpx, "post", post)
+    body = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
+    assert (body["provider"], body["full_script"]) == ("gemini", "Mở")
+    assert ledger == [body["credits_used"]]
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")

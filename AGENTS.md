@@ -1,10 +1,18 @@
-# Working rules for agents
+# Agent guide
 
-Erlang Shen is a **monorepo of microservices**. It is a portfolio project for a DevOps job
-application: a small system that is honestly described, reproducible and well operated beats more features.
+Rules for coding agents, and for people, who change this repository. Erlang Shen is a **monorepo of microservices**. A
+small system that is honestly described, reproducible and well operated beats more features.
 
-Setup, ports and commands are in [README.md](README.md). Before touching the landing page, logo or
-cinema imagery, read `.agents/skills/erlangshen-design-engineering-guardrails/SKILL.md`.
+| Read | Before |
+| :--- | :--- |
+| [README.md](README.md) | Anything: what the system is and where things are |
+| [docs/architecture.md](docs/architecture.md) | Changing how services talk, store data or check access |
+| [docs/configuration.md](docs/configuration.md) | Adding or renaming an environment variable |
+| [docs/development.md](docs/development.md) | Running, testing or changing CI |
+| `.agents/skills/erlangshen-design-engineering-guardrails/SKILL.md` | Touching the landing page, logo or cinema imagery |
+
+**Never, without asking the user first:** force-push, rewrite pushed history, merge with failed or skipped checks, spend
+money, create an account, change DNS or touch a deployed environment.
 
 ## 1. One agent, one branch, one worktree
 
@@ -97,8 +105,9 @@ that no other pipeline is running.
   | Behaviour across services | `verify-e2e.ps1` |
 
 - A bug fix comes with a test that fails without it.
-- Update README and `.env.example` in the same change as the behaviour they describe. Never document
+- Update the README, `docs/` and `.env.example` in the same change as the behaviour they describe. Never document
   something that does not exist yet as if it did.
+- Keep the README a short entry point. Details belong in `docs/`, each fact in one place.
 
 ## 5. Security
 

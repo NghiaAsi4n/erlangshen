@@ -70,6 +70,7 @@ erlang-shen/
 ├── scripts/
 │   ├── start-backend.ps1        # Launch all microservices + local engine in one command (Windows)
 │   ├── make-desktop-icons.mjs  # Makes the desktop icon files again from their two SVG sources
+│   ├── land.ps1                # Lands a branch on main once CI has passed, one branch at a time
 │   ├── verify-e2e.ps1           # End-to-end live integration test suite across all 6 backend processes
 │   └── verify_persistence.py    # Checks that data on the Compose stack survives new containers
 └── docker-compose.yml           # Full container stack (PostgreSQL, 5 microservices)
@@ -293,7 +294,7 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 | End-to-end | `verify-e2e.ps1` passes against all services and the local engine |
 | Containers | The Compose stack starts in production mode, is healthy through the gateway, keeps accounts when every container is recreated, exposes no internal port, runs as non-root and has no fixable critical vulnerability |
 
-`CI passed` runs last, and only when every job the change needs has succeeded. The container checks live in [`scripts/verify-containers.sh`](scripts/verify-containers.sh).
+`CI passed` runs last, and only when every job the change needs has succeeded. [`scripts/land.ps1`](scripts/land.ps1) then fast-forwards `main` to that exact commit. Branches queue for it, so each one is tested together with everything that landed before it. The container checks live in [`scripts/verify-containers.sh`](scripts/verify-containers.sh).
 
 Jobs run on a self-hosted GitLab Runner on a Windows machine: Linux jobs in Docker, the Rust check directly in PowerShell. To set one up, install Docker Desktop, Rust and [`glab`](https://gitlab.com/gitlab-org/cli), sign in with `glab auth login`, then run:
 

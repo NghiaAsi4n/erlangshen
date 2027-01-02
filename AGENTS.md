@@ -54,14 +54,18 @@ Leave other changes where they are: do not commit, stash, revert or delete them.
 
 **Merging into `main`:**
 
-1. Finish the checks in section 4, then `git fetch origin` and `git merge origin/main` into your branch.
-2. Push the branch and wait until `CI passed` succeeds on that exact commit in its GitLab pipeline. Jobs the
-   change does not need are left out of the pipeline; that is not a skipped check.
-3. Run `git push origin HEAD:main`. It only fast-forwards; if it is rejected, `main` has moved, so start
-   again from step 1. Never push a commit to `main` that CI has not passed.
-4. Run `git push github origin/main:main` so that the mirror matches.
-5. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has
+1. Finish the checks in section 4 and commit.
+2. Run `.\scripts\land.ps1` in your worktree, in the background, because it can take a while. Worktrees land one
+   at a time: it waits for its turn, merges `origin/main`, pushes your branch, waits until `CI passed` succeeds on
+   that exact commit, fast-forwards `main` and updates the `github` mirror. Jobs the change does not need are left
+   out of the pipeline; that is not a skipped check.
+3. Your branch is on `main` only when the script prints `LANDED`. If it prints `NOT LANDED`, fix the reason it
+   gives and run it again. For a conflict, merge `origin/main` yourself and repeat the checks first.
+4. Then remove your worktree and branch, and fast-forward the main checkout with `git pull --ff-only` if it has
    no uncommitted changes.
+
+Never push to `main` by hand, and never push a commit to it that CI has not passed: that also wastes the CI run of
+whoever is landing.
 
 Pipelines run on this machine, on the runner in `D:\gitlab-runner`. If jobs stay pending, start Docker Desktop
 and, if that is not enough, run `.\scripts\setup-gitlab-runner.ps1` again. It ends running jobs, so first check

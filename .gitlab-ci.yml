@@ -31,11 +31,7 @@ Node services:
   script:
     - npm run build:services
     - npm run test:services
-    # apps/web is left out: its open advisories need a major Next.js upgrade
-    - >-
-      npm audit --audit-level=high
-      -w @erlangshen/contracts -w @erlangshen/api-gateway -w @erlangshen/auth-service
-      -w @erlangshen/license-service -w @erlangshen/catalog-service
+    - npm audit --audit-level=high # every workspace, the website and desktop app included
   rules:
     - changes:
         compare_to: refs/heads/main

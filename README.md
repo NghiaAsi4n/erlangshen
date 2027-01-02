@@ -20,7 +20,7 @@ to the AI provider.
 ```mermaid
 flowchart TD
     subgraph Clients["Client Layer"]
-        Web["Web App & Portal\nNext.js 15 · Tailwind v4 · GSAP"]
+        Web["Web App & Portal\nNext.js 16 · Tailwind v4 · GSAP"]
         Desktop["Desktop Studio\nTauri v2 (Rust + React)"]
         Engine["Local Media Engine\nPython 3.12 · FastAPI · FFmpeg"]
     end
@@ -91,7 +91,7 @@ To run the services in containers with PostgreSQL instead, follow [Deployment](d
 
 | Path | Contents | Stack | Port |
 | :--- | :--- | :--- | :---: |
-| [`apps/web`](apps/web) | Website, user portal and admin console | Next.js 15, React 19 | 3000 |
+| [`apps/web`](apps/web) | Website, user portal and admin console | Next.js 16, React 19 | 3000 |
 | [`apps/desktop`](apps/desktop) | Desktop studio | Tauri v2, Rust, React 19 | 1420 (dev) |
 | [`apps/local-engine`](apps/local-engine) | Scenes, transcription and export on the user's computer | Python, FastAPI, FFmpeg | 18920 |
 | [`services/api-gateway`](services/api-gateway) | Routing, token checks, rate limits, CORS | Node.js, Hono | 8080 |

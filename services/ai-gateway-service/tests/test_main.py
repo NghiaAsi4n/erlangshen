@@ -177,6 +177,31 @@ def test_next_gemini_key_is_used_only_when_one_is_refused(monkeypatch, ledger, c
     assert "old" not in caplog.text
 
 
+def test_relay_takes_over_from_gemini_with_its_own_key(monkeypatch, ledger):
+    sent = []
+
+    def post(url, **kw):
+        if "googleapis.com" in url:
+            return httpx.Response(429)
+        sent.append((url, kw["headers"]["Authorization"], kw["json"]["model"]))
+        return openai('[{"scene": 1, "narration": "Mở"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "google-key")
+    monkeypatch.setenv("RELAY_API_KEY", "relay-key")
+    monkeypatch.setenv("RELAY_MODELS", "cheap, strong")
+    monkeypatch.setattr(main.httpx, "post", post)
+    for url in ("", "http://relay.test/v1"):  # no address, or one that would send the key unencrypted
+        monkeypatch.setenv("RELAY_BASE_URL", url)
+        assert {m["provider"] for m in client.get("/ai/models").json()["items"]} == {"gemini"}
+    monkeypatch.setenv("RELAY_BASE_URL", "https://relay.test/v1/")
+    relay = [m for m in client.get("/ai/models").json()["items"] if m["provider"] == "relay"]
+    assert relay == [{"id": "cheap", "provider": "relay", "efforts": []}, {"id": "strong", "provider": "relay", "efforts": []}]
+    for choice in ({}, {"model": "strong"}):
+        assert client.post("/ai/script/generate", json={**SCRIPT, **choice}, headers=TRUSTED).json()["provider"] == "relay"
+    url = "https://relay.test/v1/chat/completions"
+    assert sent == [(url, "Bearer relay-key", "cheap"), (url, "Bearer relay-key", "strong")]
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")

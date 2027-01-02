@@ -127,7 +127,7 @@ class ScriptLine(BaseModel):
 class ScriptGenerateResponse(BaseModel):
     model: str
     mode: Literal["live", "offline-mock"]
-    provider: Literal["gemini", "deepseek", "openai", "offline-mock"]
+    provider: Literal["gemini", "relay", "deepseek", "openai", "offline-mock"]
     title: str
     lines: list[ScriptLine]
     full_script: str
@@ -296,6 +296,20 @@ def _call_deepseek(prompt: str, model: str, effort: str) -> str:
         raise ProviderError("empty response") from exc
 
 
+def _call_relay(prompt: str, model: str, effort: str) -> str:
+    """A third-party server with the chat API of OpenAI. It gets its own key only, never one of another provider."""
+    data = _provider_post(
+        f"{os.environ['RELAY_BASE_URL'].strip().rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {os.environ['RELAY_API_KEY'].strip()}"},
+        json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+        timeout=120.0,
+    )
+    try:
+        return data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ProviderError("empty response") from exc
+
+
 def _call_openai(prompt: str, model: str, effort: str) -> str:
     data = _provider_post(
         "https://api.openai.com/v1/chat/completions",
@@ -313,11 +327,20 @@ def _configured(name: str) -> bool:
     return bool(os.getenv(name, "").strip())
 
 
+def _relay_models() -> list[str]:
+    """The models of the relay, or none unless its key, models and an https address are all set."""
+    if not _configured("RELAY_API_KEY") or not os.getenv("RELAY_BASE_URL", "").strip().startswith("https://"):
+        return []
+    return [model.strip() for model in os.getenv("RELAY_MODELS", "").split(",") if model.strip()]
+
+
 def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     """(provider, preferred model, call) for each provider that has a key, in order of preference."""
     providers = []
     if _configured("GEMINI_API_KEY"):
         providers.append(("gemini", os.getenv("GEMINI_MODEL") or "gemini-3.8-flash", _call_gemini))
+    if relay := _relay_models():
+        providers.append(("relay", relay[0], _call_relay))
     if _configured("DEEPSEEK_API_KEY"):
         providers.append(("deepseek", os.getenv("DEEPSEEK_MODEL") or "deepseek-flash", _call_deepseek))
     if _configured("OPENAI_API_KEY"):
@@ -331,10 +354,11 @@ OTHER_MODELS = {"gemini": GEMINI_MODELS, "deepseek": DEEPSEEK_MODELS}
 
 def _model_choices() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     """Every (provider, model, call) the user can pick, starting with the one that is tried first."""
+    others = {**OTHER_MODELS, "relay": _relay_models()}
     return [
         (provider, model, call)
         for provider, preferred, call in _llm_providers()
-        for model in dict.fromkeys([preferred, *OTHER_MODELS.get(provider, [])])
+        for model in dict.fromkeys([preferred, *others.get(provider, [])])
     ]
 
 
@@ -456,6 +480,7 @@ def health():
         "status": "ok",
         "providers_configured": {
             "gemini": _configured("GEMINI_API_KEY"),
+            "relay": bool(_relay_models()),
             "deepseek": _configured("DEEPSEEK_API_KEY"),
             "openai": _configured("OPENAI_API_KEY"),
             "vbee": _vbee_configured(),

@@ -4,7 +4,7 @@ import { savedMark } from "./components/PixelMark";
 import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
-import { chatTime, exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, timeAgo, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
+import { chatTime, exportRefusal, isOlderVersion, localizeProject, modelLabel, quotaUsage, readIntent, sceneDialogue, takeChat, timeAgo, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
 import { zoomFactor, zoomLevelAfter } from "./zoom";
 import type { StudioProject } from "./types";
 
@@ -28,6 +28,10 @@ describe("studio", () => {
     setLang("en");
     expect([ago(5), ago(125), ago(2 * 1440)]).toEqual(["5m ago", "2h ago", "2d ago"]);
     expect(ago(40 * 1440)).toBe("Nov 23, 2026");
+  });
+
+  it("writes model ids the way people do", () => {
+    expect(["gemini-3.5-flash-lite", "gpt-4o-mini"].map(modelLabel)).toEqual(["Gemini 3.5 Flash Lite", "GPT 4o Mini"]);
   });
 
   it("falls back to the default greeting mark when the saved one is unknown", () => {

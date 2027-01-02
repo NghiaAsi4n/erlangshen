@@ -117,6 +117,31 @@ def test_gemini_takes_over_when_muse_fails(monkeypatch, ledger, reply):
     assert ledger == [body["credits_used"]]
 
 
+def test_the_user_can_pick_any_listed_model_and_gets_no_other(monkeypatch, ledger):
+    urls = []
+
+    def post(url, **kw):
+        urls.append(url)
+        return httpx.Response(500) if "lite" in url else gemini('[{"scene": 1, "narration": "Mở"}]')
+
+    assert client.get("/ai/models").json() == {"items": []}
+    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main.httpx, "post", post)
+    ids = [m["id"] for m in client.get("/ai/models").json()["items"]]
+    assert ids == ["muse-spark-1.3", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+    def generate(model):
+        return client.post("/ai/script/generate", json={**SCRIPT, "model": model}, headers=TRUSTED)
+
+    assert generate("gemini-3.8-flash").json()["model"] == "gemini-3.8-flash"
+    assert generate("gpt-4o-mini").status_code == 409
+    assert len(ledger) == 1
+    assert generate("gemini-3.5-flash-lite").status_code == 502
+    assert sum(ledger) == ledger[0]
+    assert [u.split("/")[-1] for u in urls] == ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"]
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")

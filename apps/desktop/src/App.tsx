@@ -20,7 +20,7 @@ import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
 import { useZoom } from "./zoom";
 import { getLang, locale, retranslate, setLang, t } from "./i18n";
-import { exportRefusal, firstChat, isOlderVersion, localizeProject, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
+import { exportRefusal, firstChat, isOlderVersion, localizeProject, modelLabel, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
 import type {
   ArtifactTab,
@@ -28,6 +28,7 @@ import type {
   DialogueLine,
   EngineCapabilities,
   ExportSettings,
+  ModelOption,
   PresetOption,
   ProjectChat,
   SceneItem,
@@ -93,6 +94,7 @@ const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
 const EMAIL_STORAGE_KEY = "erlangshen_desktop_user_email";
 const SIDEBAR_WIDTH_STORAGE_KEY = "erlangshen_desktop_sidebar_width";
 const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
+const MODEL_STORAGE_KEY = "erlangshen_desktop_ai_model";
 const MARK_STORAGE_KEY = "erlangshen_desktop_greeting_mark";
 
 /** Used until the server answers. It adds Vbee voices when it has credentials for them. */
@@ -242,6 +244,10 @@ export function App() {
   const [dialog, setDialog] = useState<"settings" | "feedback" | null>(null);
 
   const [voices, setVoices] = useState<VoiceOption[]>(DEFAULT_VOICES);
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [pickedModel, setPickedModel] = useState(() => localStorage.getItem(MODEL_STORAGE_KEY));
+  // A model the server no longer offers counts as no choice
+  const model = models.length === 0 || models.some((m) => m.id === pickedModel) ? pickedModel : null;
   const [presets, setPresets] = useState<PresetOption[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState("");
   const [voiceId, setVoiceId] = useState("vi-VN-NamMinhNeural");
@@ -501,6 +507,21 @@ export function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // The app may start before the server, so ask again until it answers with models
+  useEffect(() => {
+    if (models.length) return;
+    const load = () =>
+      fetch(`${API_BASE}/ai/models`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { items?: ModelOption[] } | null) => {
+          if (d?.items?.length) setModels(d.items);
+        })
+        .catch(() => {});
+    load();
+    const timer = window.setInterval(load, 15_000);
+    return () => window.clearInterval(timer);
+  }, [models.length]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeChat?.messages.length]);
@@ -743,6 +764,12 @@ export function App() {
     setWeatherCity(city);
   }
 
+  function changeModel(id: string | null) {
+    if (id) localStorage.setItem(MODEL_STORAGE_KEY, id);
+    else localStorage.removeItem(MODEL_STORAGE_KEY);
+    setPickedModel(id);
+  }
+
   function changeMark(next: Mark) {
     localStorage.setItem(MARK_STORAGE_KEY, next);
     setMark(next);
@@ -983,6 +1010,7 @@ export function App() {
         tone: activeChat.tone ?? "cinematic",
         target_duration_sec: activeChat.targetDurationSec ?? 90,
         preset_id: selectedPresetId || undefined,
+        model: model ?? undefined,
         scenes: scenes.map((s) => ({
           index: s.index,
           start_ms: s.start_ms,
@@ -998,6 +1026,7 @@ export function App() {
       lines: Array<{ scene_index: number }>;
       credits_used: number;
       provider: string;
+      model: string;
     }>(res, t("Không thể viết kịch bản", "Could not write the script"));
     pushUndoSnapshot();
     // The film is cut to the scenes the script talks about
@@ -1188,13 +1217,13 @@ export function App() {
             res.full_script,
             res.provider === "offline-mock"
               ? t("— Đây là bản nháp giả vì máy chủ chưa có AI key (MUSE_API_KEY, GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit.", "— This is a mock draft because the server has no AI key (MUSE_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY). No credits were used.")
-              : t(`— Dùng ${res.lines.length}/${res.sceneCount} cảnh · đã trừ ${res.credits_used} AI credits (${res.provider}).`, `— Used ${res.lines.length}/${res.sceneCount} scenes · ${res.credits_used} AI credits charged (${res.provider}).`),
+              : t(`— Dùng ${res.lines.length}/${res.sceneCount} cảnh · đã trừ ${res.credits_used} AI credits (${modelLabel(res.model)}).`, `— Used ${res.lines.length}/${res.sceneCount} scenes · ${res.credits_used} AI credits charged (${modelLabel(res.model)}).`),
             res.dialogueProblem && t(`— Chưa dùng được lời thoại của phim: ${res.dialogueProblem}`, `— The film's dialogue could not be used: ${res.dialogueProblem}`),
           ]
             .filter(Boolean)
             .join("\n\n"),
           timestamp: new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }),
-          artifactCard: { title: t("Kịch bản phim", "Film script"), subtitle: t(`${res.lines.length} cảnh · ${res.provider}`, `${res.lines.length} scenes · ${res.provider}`), tab: "script" },
+          artifactCard: { title: t("Kịch bản phim", "Film script"), subtitle: t(`${res.lines.length} cảnh · ${modelLabel(res.model)}`, `${res.lines.length} scenes · ${modelLabel(res.model)}`), tab: "script" },
         };
         updateActiveChat((c) => ({ ...c, messages: [...c.messages, reply] }));
         setArtifactTab("script");
@@ -1234,6 +1263,8 @@ export function App() {
       projects={projects}
       activeProject={activeProject}
       chat={activeChat}
+      models={models}
+      model={model}
       engine={engine}
       onChangePrompt={setPrompt}
       onSend={handleSend}
@@ -1241,6 +1272,7 @@ export function App() {
       onPickVideo={pickVideoFile}
       onOpenStudio={openStudio}
       onRefreshEngine={probeEngine}
+      onChangeModel={changeModel}
       onChangeChat={(patch) => updateActiveChat((c) => ({ ...c, ...patch }))}
     />
   );
@@ -1359,9 +1391,9 @@ export function App() {
           {isEmptyChat ? (
             <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center-safe px-6 pb-10 [@media(max-height:420px)]:overflow-y-auto [@media(max-height:420px)]:pb-4">
               <SeasonScene scene={scene} />
-              <div className="relative w-full max-w-[680px]">
-                {/* The greeting stays centred. The hound needs 92 px to its right, less what is free beyond the composer */}
-                <div className="grid grid-cols-[minmax(var(--side),1fr)_auto_minmax(var(--side),1fr)] [--side:clamp(0px,432px-50cqw,92px)] [@media(max-height:260px)]:hidden">
+              <div className="relative w-full max-w-[720px]">
+                {/* The greeting stays centred. The hound needs 78 px to its right, less what is free beyond the composer */}
+                <div className="grid grid-cols-[minmax(var(--side),1fr)_auto_minmax(var(--side),1fr)] [--side:clamp(0px,438px-50cqw,78px)] [@media(max-height:260px)]:hidden">
                   <Greeting text={greeting} mark={mark} onChangeMark={() => setDialog("settings")} />
                   <Hound />
                 </div>

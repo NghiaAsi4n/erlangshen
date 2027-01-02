@@ -146,7 +146,7 @@ export function MenuItem({ icon: Icon, label, hint, trailing, shortcut, danger, 
 }
 
 /** A row that opens more rows beside it, on hover or click. Needs hasSubmenus on the menu. */
-export function MenuSub({ icon: Icon, label, children }: { icon?: LucideIcon; label: string; children: ReactNode }) {
+export function MenuSub({ icon: Icon, label, value, children }: { icon?: LucideIcon; label: string; value?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -168,6 +168,7 @@ export function MenuSub({ icon: Icon, label, children }: { icon?: LucideIcon; la
       >
         {Icon && <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />}
         <span className="flex-1">{label}</span>
+        {value && <span className="shrink-0 text-[13px] text-faint">{value}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
       </button>
       {open && (

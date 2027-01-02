@@ -82,6 +82,12 @@ export interface VoiceOption {
   provider: "vbee" | "edge-tts";
 }
 
+/** An AI model the server can write scripts with. */
+export interface ModelOption {
+  id: string;
+  provider: string;
+}
+
 export interface PresetOption {
   id: string;
   code: string;

@@ -2,8 +2,11 @@ import {
   ArrowUp,
   Captions,
   ChevronDown,
+  Clapperboard,
   Folder,
   FolderOpen,
+  Languages,
+  Laptop,
   Layers,
   Link2,
   Mic,
@@ -11,10 +14,12 @@ import {
   RefreshCw,
   Scissors,
   Sparkles,
+  Timer,
 } from "lucide-react";
 import { t } from "../i18n";
-import type { ArtifactTab, EngineCapabilities, ProjectChat, StudioProject } from "../types";
-import { Menu, MenuDivider, MenuHeading, MenuItem } from "./Menu";
+import type { ArtifactTab, EngineCapabilities, ModelOption, ProjectChat, StudioProject } from "../types";
+import { Menu, MenuDivider, MenuHeading, MenuItem, MenuSub } from "./Menu";
+import { ModelMenu } from "./ModelMenu";
 
 type Tone = NonNullable<ProjectChat["tone"]>;
 
@@ -29,31 +34,7 @@ export function toneLabel(tone: Tone): string {
   }[tone];
 }
 const DURATIONS = [60, 90, 180, 300];
-const PILL = "flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[14px] text-ink hover:bg-hover";
-
-interface SegmentsProps<T> {
-  options: Array<{ value: T; label: string }>;
-  value: T;
-  onChange: (value: T) => void;
-}
-
-function Segments<T extends string | number>({ options, value, onChange }: SegmentsProps<T>) {
-  return (
-    <div className="flex gap-1 px-1.5 pb-1">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-lg px-1 py-1.5 text-[12.5px] whitespace-nowrap ${o.value === value ? "bg-active" : "hover:bg-hover"}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+const PILL = "flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-[14.5px] text-ink hover:bg-hover";
 
 interface ComposerProps {
   prompt: string;
@@ -64,6 +45,8 @@ interface ComposerProps {
   projects: StudioProject[];
   activeProject: StudioProject;
   chat: ProjectChat;
+  models: ModelOption[];
+  model: string | null;
   engine: EngineCapabilities;
   onChangePrompt: (value: string) => void;
   onSend: (text?: string) => void;
@@ -71,6 +54,7 @@ interface ComposerProps {
   onPickVideo: () => void;
   onOpenStudio: (tab: ArtifactTab) => void;
   onRefreshEngine: () => void;
+  onChangeModel: (model: string | null) => void;
   onChangeChat: (patch: Partial<Pick<ProjectChat, "tone" | "language" | "targetDurationSec">>) => void;
 }
 
@@ -82,6 +66,8 @@ export function Composer({
   projects,
   activeProject,
   chat,
+  models,
+  model,
   engine,
   onChangePrompt,
   onSend,
@@ -89,11 +75,13 @@ export function Composer({
   onPickVideo,
   onOpenStudio,
   onRefreshEngine,
+  onChangeModel,
   onChangeChat,
 }: ComposerProps) {
   const tone = chat.tone ?? "cinematic";
   const language = chat.language ?? "vi";
   const duration = chat.targetDurationSec ?? 90;
+  const languages = { vi: t("Tiếng Việt", "Vietnamese"), en: t("Tiếng Anh", "English") };
   const tools = [
     { label: "FFmpeg", ready: engine.ffmpegAvailable },
     { label: "yt-dlp", ready: engine.ytDlpAvailable },
@@ -102,7 +90,7 @@ export function Composer({
 
   return (
     <div className="w-full">
-      <div className="rounded-[20px] border border-[#dcdcd8] bg-canvas p-3 shadow-[0_2px_10px_rgba(0,0,0,0.05)] focus-within:border-[#c4c4bf]">
+      <div className="rounded-[20px] border border-[#dcdcd8] bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition-colors hover:bg-rail focus-within:border-[#c4c4bf]">
         <textarea
           rows={2}
           value={prompt}
@@ -116,15 +104,17 @@ export function Composer({
             }
           }}
           placeholder={placeholder}
-          className="field-sizing-content max-h-48 w-full resize-none bg-transparent px-1.5 text-[15px] leading-relaxed text-ink placeholder-faint outline-none"
+          className="field-sizing-content max-h-56 min-h-[3.25rem] w-full resize-none bg-transparent px-1.5 text-[16px] leading-relaxed text-ink placeholder-faint outline-none"
         />
-        <div className="mt-1 flex items-center gap-1">
+        <div className="mt-2.5 flex items-center gap-1">
           <Menu
             label={t("Đính kèm và lệnh nhanh", "Attachments and quick commands")}
-            trigger={<Plus className="h-[18px] w-[18px]" />}
+            trigger={<Plus className="h-5 w-5" />}
             triggerClassName="flex h-8 w-8 items-center justify-center rounded-lg text-ink hover:bg-hover"
             side={menuSide}
-            popoverClassName="w-[270px]"
+            popoverClassName="w-[290px]"
+            hasSubmenus
+            floating
           >
             {(close) => (
               <>
@@ -136,6 +126,22 @@ export function Composer({
                 <MenuItem icon={Sparkles} label={t(`Viết kịch bản tóm tắt ${duration}s`, `Write a ${duration}s recap script`)} onClick={() => { close(); onSend(t(`Viết kịch bản tóm tắt ${duration}s phong cách ${toneLabel(tone).toLowerCase()}`, `Write a ${duration}s recap script in a ${toneLabel(tone).toLowerCase()} style`)); }} />
                 <MenuItem icon={Mic} label={t("Tạo giọng đọc", "Create a voiceover")} onClick={() => { close(); onSend(t("Tạo giọng đọc tiếng Việt cho kịch bản hiện tại", "Create a voiceover for the current script")); }} />
                 <MenuItem icon={Scissors} label={t("Mở timeline và xuất video", "Open the timeline and export")} onClick={() => { close(); onOpenStudio("timeline"); }} />
+                <MenuDivider />
+                <MenuSub icon={Clapperboard} label={t("Phong cách kịch bản", "Script style")} value={toneLabel(tone)}>
+                  {TONES.map((value) => (
+                    <MenuItem key={value} label={toneLabel(value)} checked={value === tone} onClick={() => { close(); onChangeChat({ tone: value }); }} />
+                  ))}
+                </MenuSub>
+                <MenuSub icon={Languages} label={t("Ngôn ngữ kịch bản", "Script language")} value={languages[language]}>
+                  {(["vi", "en"] as const).map((value) => (
+                    <MenuItem key={value} label={languages[value]} checked={value === language} onClick={() => { close(); onChangeChat({ language: value }); }} />
+                  ))}
+                </MenuSub>
+                <MenuSub icon={Timer} label={t("Thời lượng tóm tắt", "Recap length")} value={`${duration}s`}>
+                  {DURATIONS.map((value) => (
+                    <MenuItem key={value} label={`${value}s`} checked={value === duration} onClick={() => { close(); onChangeChat({ targetDurationSec: value }); }} />
+                  ))}
+                </MenuSub>
               </>
             )}
           </Menu>
@@ -157,7 +163,7 @@ export function Composer({
             onClick={() => onOpenStudio("voice")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink hover:bg-hover"
           >
-            <Mic className="h-[18px] w-[18px]" />
+            <Mic className="h-5 w-5" />
           </button>
           {prompt.trim() && (
             <button
@@ -174,14 +180,15 @@ export function Composer({
         </div>
       </div>
 
-      <div className="mt-2 flex items-center gap-1 px-1">
+      <div className="mt-2.5 flex items-center gap-1 px-1.5">
         <Menu
           label={t("Chọn dự án", "Choose a project")}
           className="min-w-0"
           trigger={
             <>
+              <Folder className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />
               <span className="truncate">{activeProject.name}</span>
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted" />
             </>
           }
           triggerClassName={`${PILL} max-w-full`}
@@ -199,8 +206,10 @@ export function Composer({
           className="shrink-0"
           trigger={
             <>
+              <Laptop className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />
               <span>Local</span>
               <span className={`h-1.5 w-1.5 rounded-full ${engine.online ? "bg-emerald-600" : "bg-amber-500"}`} />
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted" />
             </>
           }
           triggerClassName={PILL}
@@ -230,43 +239,7 @@ export function Composer({
 
         <span className="flex-1" />
 
-        <Menu
-          label={t("Phong cách, ngôn ngữ và thời lượng", "Style, language and length")}
-          className="shrink-0"
-          trigger={
-            <>
-              <span>{toneLabel(tone)}</span>
-              <span className="text-faint">{duration}s</span>
-            </>
-          }
-          triggerClassName={PILL}
-          side={menuSide}
-          align="right"
-          popoverClassName="w-[340px]"
-        >
-          {() => (
-            <>
-              <MenuHeading>{t("Phong cách", "Style")}</MenuHeading>
-              <Segments
-                options={TONES.map((value) => ({ value, label: toneLabel(value) }))}
-                value={tone}
-                onChange={(value) => onChangeChat({ tone: value })}
-              />
-              <MenuHeading>{t("Ngôn ngữ kịch bản", "Script language")}</MenuHeading>
-              <Segments
-                options={[{ value: "vi" as const, label: t("Tiếng Việt", "Vietnamese") }, { value: "en" as const, label: t("Tiếng Anh", "English") }]}
-                value={language}
-                onChange={(value) => onChangeChat({ language: value })}
-              />
-              <MenuHeading>{t("Thời lượng", "Length")}</MenuHeading>
-              <Segments
-                options={DURATIONS.map((value) => ({ value, label: `${value}s` }))}
-                value={duration}
-                onChange={(value) => onChangeChat({ targetDurationSec: value })}
-              />
-            </>
-          )}
-        </Menu>
+        <ModelMenu models={models} model={model} side={menuSide} triggerClassName={PILL} onChange={onChangeModel} />
       </div>
     </div>
   );

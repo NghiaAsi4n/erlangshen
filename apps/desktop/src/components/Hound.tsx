@@ -6,9 +6,9 @@ const FRAME = { width: 40, height: 37, count: 12 };
 const SPEED_PX_PER_SEC = 30;
 
 /**
- * The app's mascot: Hao Tian Quan, the hound of Erlang Shen. It mostly rests, so that it does not draw the eye from the composer, and now and then trots to another spot
- * along the bottom of its grid cell, and on past the right end of the composer where the window has room,
- * because a long greeting leaves almost none beside it. The sprite has two rows of frames: resting, then running.
+ * The app's mascot: Hao Tian Quan, the hound of Erlang Shen. It mostly rests, so that it does not draw the eye
+ * from the composer, and now and then trots to another spot along the bottom of its grid cell, and on past the right
+ * end of the composer where the window has room, because a long greeting leaves almost none beside it. The sprite has two rows of frames: resting, then running.
  */
 export function Hound() {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -47,7 +47,7 @@ export function Hound() {
       ref={trackRef}
       aria-hidden
       className="pointer-events-none relative col-start-3 ml-3 self-end"
-      style={{ height, marginRight: "calc(-1 * clamp(0px, 50cqw - 340px, 150px))" }}
+      style={{ height, marginRight: "calc(-1 * clamp(0px, 50cqw - 360px, 150px))" }}
     >
       <div
         className={`hound absolute bottom-0 ${pose.running ? "hound-running" : ""}`}

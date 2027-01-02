@@ -192,3 +192,11 @@ export function timeAgo(time: number, now: number): string {
   if (days <= 30) return t(`${days} ngày trước`, `${days}d ago`);
   return new Date(time).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
+
+/** "gemini-3.5-flash-lite" as people write it: "Gemini 3.5 Flash Lite". */
+export function modelLabel(id: string): string {
+  return id
+    .split("-")
+    .map((part) => (part === "gpt" ? "GPT" : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}

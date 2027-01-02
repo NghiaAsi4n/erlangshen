@@ -103,6 +103,8 @@ class ScriptGenerateRequest(BaseModel):
     scenes: list[SceneInput] = Field(min_length=1, max_length=3000)
     custom_prompt: str = Field(default="", max_length=4000)
     preset_id: str | None = None
+    # One of GET /ai/models. Without it, the preferred model of each provider is tried in turn
+    model: str | None = Field(default=None, min_length=1, max_length=100)
 
     @field_validator("scenes")
     @classmethod
@@ -288,7 +290,7 @@ def _configured(name: str) -> bool:
 
 
 def _llm_providers() -> list[tuple[str, str, Callable[[str, str], str]]]:
-    """(provider, model, call) for each provider that has a key, in order of preference."""
+    """(provider, preferred model, call) for each provider that has a key, in order of preference."""
     providers = []
     if _configured("MUSE_API_KEY"):
         providers.append(("muse", os.getenv("MUSE_MODEL") or "muse-spark-1.3", _call_muse))
@@ -297,6 +299,19 @@ def _llm_providers() -> list[tuple[str, str, Callable[[str, str], str]]]:
     if _configured("OPENAI_API_KEY"):
         providers.append(("openai", os.getenv("OPENAI_MODEL") or "gpt-4o-mini", _call_openai))
     return providers
+
+
+# Further models the user can pick, next to the preferred one of the provider
+OTHER_MODELS = {"gemini": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]}
+
+
+def _model_choices() -> list[tuple[str, str, Callable[[str, str], str]]]:
+    """Every (provider, model, call) the user can pick, starting with the one that is tried first."""
+    return [
+        (provider, model, call)
+        for provider, preferred, call in _llm_providers()
+        for model in dict.fromkeys([preferred, *OTHER_MODELS.get(provider, [])])
+    ]
 
 
 def _script_prompt(req: ScriptGenerateRequest, tone: str, preset_instruction: str) -> str:
@@ -424,12 +439,22 @@ def list_presets():
     return {"items": NARRATIVE_PRESETS}
 
 
+@app.get("/ai/models")
+def list_models():
+    return {"items": [{"id": model, "provider": provider} for provider, model, _ in _model_choices()]}
+
+
 @app.post("/ai/script/generate", response_model=ScriptGenerateResponse)
 def generate_script(
     req: ScriptGenerateRequest,
     user_id: str = Depends(require_user),
 ):
     providers = _llm_providers()
+    if req.model:
+        # The user's choice is not swapped for another model behind their back
+        providers = [choice for choice in _model_choices() if choice[1] == req.model][:1]
+        if not providers:
+            raise HTTPException(status_code=409, detail="This AI model is not available. Choose another one.")
     if not providers and not IS_DEV:
         raise HTTPException(status_code=503, detail="No AI provider is configured. Set MUSE_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY.")
     preset = next((p for p in NARRATIVE_PRESETS if p["id"] == req.preset_id), None)

@@ -132,7 +132,7 @@ Key environment variables:
 | `VIETQR_ACCOUNT_NO`, `VIETQR_BANK_BIN`, `VIETQR_BANK_NAME`, `VIETQR_ACCOUNT_NAME` | Bank account shown at checkout. Outside development, checkout answers 503 while the account number is empty. |
 | `GATEWAY_PORT` / `POSTGRES_PORT` | Host ports used by Compose (default `8080` / `15432`). |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
-| `GEMINI_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). Outside development, script generation answers 503 without one. A failed request is refunded. |
+| `GEMINI_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). Outside development, script generation answers 503 without one. A failed request is refunded. `GEMINI_API_KEY` takes several keys, separated by commas: when one is refused, out of credit or over its quota, the next one is used. |
 | `GEMINI_MODEL` / `DEEPSEEK_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `deepseek-flash`, `gpt-4o-mini`). |
 | `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials (paid). Without both, Vbee voices are hidden in the desktop app and marked "coming soon" on the pricing page. Edge-TTS voices need no key. |
 | `WHISPER_MODEL` | Speech recognition model of the local engine (default `small`, about 500 MB, downloaded on first use). `base` is faster, `medium` more accurate. |

@@ -215,6 +215,10 @@ def _refund_quota(user_id: str, credits: int, action: str) -> None:
 class ProviderError(Exception):
     """An AI provider did not deliver. The message is safe to log: it holds no key or user text."""
 
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
 
 def _provider_post(url: str, **kwargs) -> dict:
     try:
@@ -222,7 +226,7 @@ def _provider_post(url: str, **kwargs) -> dict:
     except httpx.HTTPError as exc:
         raise ProviderError(type(exc).__name__) from exc
     if res.status_code not in (200, 201):
-        raise ProviderError(f"HTTP {res.status_code}")
+        raise ProviderError(f"HTTP {res.status_code}", res.status_code)
     try:
         return res.json()
     except ValueError as exc:
@@ -234,13 +238,29 @@ GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 EFFORTS = ["low", "medium", "high"]
 
 
+# The key is invalid, out of credit or over its quota. Google answers 400 to a key it does not know
+KEY_REFUSED = {400, 401, 402, 403, 429}
+
+
+def _gemini_post(url: str, **kwargs) -> dict:
+    """Try the keys in GEMINI_API_KEY from left to right. Only a refused key moves on: the others share any outage."""
+    keys = [key.strip() for key in os.environ["GEMINI_API_KEY"].split(",") if key.strip()]
+    for number, key in enumerate(keys, start=1):
+        try:
+            return _provider_post(url, headers={"x-goog-api-key": key}, **kwargs)
+        except ProviderError as exc:
+            if exc.status not in KEY_REFUSED or number == len(keys):
+                raise
+            log.warning("Gemini key %s of %s was refused (%s), trying the next one", number, len(keys), exc)
+    raise ProviderError("no key")
+
+
 def _call_gemini(prompt: str, model: str, effort: str) -> str:
     config: dict = {"temperature": 0.7, "responseMimeType": "application/json"}
     if model in GEMINI_MODELS:
         config["thinkingConfig"] = {"thinkingLevel": effort.upper()}
-    data = _provider_post(
+    data = _gemini_post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
         json={
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": config,

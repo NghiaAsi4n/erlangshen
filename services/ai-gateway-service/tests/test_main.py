@@ -160,6 +160,23 @@ def test_deepseek_writes_when_gemini_fails_and_can_be_picked(monkeypatch, ledger
     assert sent == [("Bearer deepseek-key", "deepseek-flash", "high"), ("Bearer deepseek-key", "deepseek-v4-pro", "max")]
 
 
+@pytest.mark.parametrize("refusal, used, status", [
+    (400, ["new", "old"], 200), (402, ["new", "old"], 200), (429, ["new", "old"], 200), (503, ["new"], 502),
+])
+def test_next_gemini_key_is_used_only_when_one_is_refused(monkeypatch, ledger, caplog, refusal, used, status):
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw["headers"]["x-goog-api-key"])
+        return httpx.Response(refusal) if sent[-1] == "new" else gemini('[{"scene": 1, "narration": "Mở"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "new, old,")
+    monkeypatch.setattr(main.httpx, "post", post)
+    assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == status
+    assert sent == used
+    assert "old" not in caplog.text
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")

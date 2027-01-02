@@ -3,12 +3,31 @@ import { afterEach, describe, expect, it } from "vitest";
 import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
-import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
+import { chatTime, exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, timeAgo, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
 import { zoomFactor, zoomLevelAfter } from "./zoom";
 import type { StudioProject } from "./types";
 
 describe("studio", () => {
   afterEach(() => setLang("vi"));
+
+  it("tells how long ago a chat was last written in", () => {
+    const chat = (id: string, lastMessage?: string) => ({
+      id, title: "", updatedAt: "", videoPath: "", scenes: [], scriptText: "",
+      messages: lastMessage ? [{ id: lastMessage, role: "user" as const, content: "", timestamp: "" }] : [],
+    });
+    const now = Date.parse("2027-01-02T12:00:00Z");
+    expect(chatTime(chat(`chat_${now}`))).toBe(now);
+    expect(chatTime(chat(`chat_${now}_prj_01`))).toBe(now);
+    expect(chatTime(chat(`chat_imp_${now.toString(36)}`))).toBe(now);
+    expect(chatTime(chat("chat_01"))).toBeNull();
+    expect(chatTime(chat("chat_01", `m_a_${now}`))).toBe(now);
+
+    const ago = (minutes: number) => timeAgo(now - minutes * 60_000, now);
+    expect([ago(0), ago(5), ago(125), ago(2 * 1440)]).toEqual(["Vừa xong", "5 phút trước", "2 giờ trước", "2 ngày trước"]);
+    setLang("en");
+    expect([ago(5), ago(125), ago(2 * 1440)]).toEqual(["5m ago", "2h ago", "2d ago"]);
+    expect(ago(40 * 1440)).toBe("Nov 23, 2026");
+  });
 
   it("gives each line of dialogue to exactly one scene", () => {
     const lines = [

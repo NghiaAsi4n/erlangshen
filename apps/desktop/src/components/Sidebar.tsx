@@ -17,7 +17,7 @@ import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 import { ChatMenu, TitleInput, type ChatActions } from "./ChatMenu";
 import { Menu, MenuItem } from "./Menu";
 import { SidebarResizer } from "./SidebarResizer";
-import { firstChat } from "../studio";
+import { chatTime, firstChat, timeAgo } from "../studio";
 
 interface SidebarProps extends AccountMenuProps {
   width: number;
@@ -104,20 +104,25 @@ export function Sidebar({
         />
       );
     }
+    const time = chatTime(chat);
     return (
-      <div key={chat.id} className={`group/chat flex h-9 items-center rounded-lg pr-1 hover:bg-hover has-[[aria-expanded=true]]:bg-hover ${selected ? "bg-hover" : ""}`}>
+      <div
+        key={chat.id}
+        data-tip={chat.title}
+        data-tip-card={time === null ? "" : timeAgo(time, Date.now())}
+        className={`group/chat flex h-9 items-center rounded-lg pr-1 ${selected ? "bg-active" : "hover:bg-hover has-[[aria-expanded=true]]:bg-hover"}`}
+      >
         <button
           type="button"
           aria-current={selected || undefined}
-          title={chat.title}
           onClick={() => onSelectChat(projectId, chat.id)}
           className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-1 pl-2.5 text-left text-[14px] text-ink"
         >
-          <span className={`min-w-0 flex-1 truncate ${chat.unread ? "font-semibold" : ""}`}>{chat.title}</span>
+          <span className={`min-w-0 flex-1 overflow-hidden mask-r-from-[calc(100%-24px)] whitespace-nowrap ${chat.unread ? "font-semibold" : ""}`}>{chat.title}</span>
           {chat.id === busyChatId ? (
-            <span title={t("Đang xử lý", "Working")} className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-link" />
+            <span role="img" aria-label={t("Đang xử lý", "Working")} className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-link" />
           ) : (
-            chat.unread && <span title={t("Chưa đọc", "Unread")} className="h-2 w-2 shrink-0 rounded-full bg-link" />
+            chat.unread && <span role="img" aria-label={t("Chưa đọc", "Unread")} className="h-2 w-2 shrink-0 rounded-full bg-link" />
           )}
         </button>
         <ChatMenu
@@ -171,6 +176,7 @@ export function Sidebar({
               </>
             }
             triggerClassName={ROW}
+            tooltip={false}
             side="bottom"
             className="min-w-0 flex-1"
             popoverClassName="w-full min-w-0!"
@@ -191,18 +197,13 @@ export function Sidebar({
           </Menu>
           <button
             type="button"
+            data-tip={t("Tạo dự án", "Create project")}
             aria-label={t("Tạo dự án", "Create project")}
             onClick={onNewProject}
-            className="peer absolute right-1 flex h-7 w-7 items-center justify-center rounded-md text-ink opacity-0 group-hover/nav:opacity-100 hover:bg-active focus-visible:opacity-100"
+            className="absolute right-1 flex h-7 w-7 items-center justify-center rounded-md text-ink opacity-0 group-hover/nav:opacity-100 hover:bg-active focus-visible:opacity-100"
           >
             <Plus className="h-4 w-4" />
           </button>
-          <span
-            role="tooltip"
-            className="pointer-events-none absolute right-0 bottom-full z-50 mb-1 rounded-md bg-ink px-2 py-1 text-[12.5px] whitespace-nowrap text-white opacity-0 transition-opacity peer-hover:opacity-100 peer-focus-visible:opacity-100"
-          >
-            {t("Tạo dự án", "Create project")}
-          </span>
         </div>
         <Menu
           label={t("Thêm", "More")}
@@ -213,6 +214,7 @@ export function Sidebar({
             </>
           }
           triggerClassName={ROW}
+          tooltip={false}
           side="bottom"
           popoverClassName="w-full min-w-0!"
         >
@@ -255,7 +257,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => onDeleteProject(prj.id)}
-                    title={t("Xóa dự án", "Delete project")}
+                    data-tip={t("Xóa dự án", "Delete project")}
                     aria-label={t(`Xóa dự án ${prj.name}`, `Delete project ${prj.name}`)}
                     className="rounded p-0.5 opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
                   >
@@ -289,7 +291,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={onRefreshEngine}
-          title={`Local Engine: ${engine.online ? t("đang chạy", "running") : t("chưa kết nối", "not connected")}`}
+          data-tip={`Local Engine: ${engine.online ? t("đang chạy", "running") : t("chưa kết nối", "not connected")}`}
           aria-label={t("Kiểm tra Local Engine", "Check the Local Engine")}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-hover"
         >

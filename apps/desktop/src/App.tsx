@@ -12,6 +12,7 @@ import { SeasonScene } from "./components/SeasonScene";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { sidebarWidth } from "./components/SidebarResizer";
+import { Tooltips } from "./components/Tooltips";
 import { ZoomToast } from "./components/ZoomToast";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
@@ -1281,6 +1282,7 @@ export function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      <Tooltips />
       {zoomPercent !== null && <ZoomToast percent={zoomPercent} onReset={resetZoom} />}
       {deleting && (
         <ConfirmDialog

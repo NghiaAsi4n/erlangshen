@@ -14,10 +14,12 @@ interface MenuProps {
   hasSubmenus?: boolean;
   /** Places the popover on the window, so that a scrolling list around the trigger does not cut it off. */
   floating?: boolean;
+  /** Off where the trigger already shows the label as text. */
+  tooltip?: boolean;
   children: (close: () => void) => ReactNode;
 }
 
-export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", hasSubmenus = false, floating = false, children }: MenuProps) {
+export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", hasSubmenus = false, floating = false, tooltip = true, children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -86,11 +88,11 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
       <button
         ref={triggerRef}
         type="button"
-        title={label}
+        data-tip={tooltip ? label : undefined}
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`${triggerClassName} ${open ? "bg-hover" : ""}`}
+        className={`${triggerClassName} ${open ? "bg-active!" : ""}`}
       >
         {trigger}
       </button>
@@ -130,14 +132,14 @@ export function MenuItem({ icon: Icon, label, hint, trailing, shortcut, danger, 
       data-shortcut={shortcut}
       aria-keyshortcuts={shortcut}
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-hover ${danger ? "text-danger" : "text-ink"}`}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-[14px]/5 hover:bg-hover ${danger ? "text-danger" : "text-ink"}`}
     >
-      {Icon && <Icon className="h-4 w-4 shrink-0 text-muted" />}
+      {Icon && <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />}
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
         {hint && <span className="block truncate text-[11.5px] text-faint">{hint}</span>}
       </span>
-      {(trailing ?? shortcut) && <span className="shrink-0 text-[12.5px] text-faint">{trailing ?? shortcut}</span>}
+      {(trailing ?? shortcut) && <span className="shrink-0 text-[13px] text-faint">{trailing ?? shortcut}</span>}
       {checked && <Check className="h-4 w-4 shrink-0" />}
     </button>
   );
@@ -162,9 +164,9 @@ export function MenuSub({ icon: Icon, label, children }: { icon?: LucideIcon; la
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-hover ${open ? "bg-hover" : ""}`}
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-[14px]/5 text-ink hover:bg-hover ${open ? "bg-hover" : ""}`}
       >
-        {Icon && <Icon className="h-4 w-4 shrink-0 text-muted" />}
+        {Icon && <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />}
         <span className="flex-1">{label}</span>
         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
       </button>
@@ -183,5 +185,5 @@ export function MenuHeading({ children }: { children: ReactNode }) {
 }
 
 export function MenuDivider() {
-  return <div className="mx-2 my-1 h-px bg-line" />;
+  return <div className="mx-2.5 my-1.5 h-px bg-line" />;
 }

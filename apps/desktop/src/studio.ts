@@ -1,5 +1,5 @@
 import type { ExportResolution, PlanEntitlements } from "@erlangshen/contracts";
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 import type { DialogueLine, ProjectChat, SceneItem, StudioProject } from "./types";
 
 const MAX_TRANSCRIPT_CHARS = 4000; // the limit ai-gateway-service sets per scene
@@ -171,4 +171,24 @@ export function takeChat(projects: StudioProject[], chatId: string, toProjectId?
 /** Every project keeps a chat to show, so one that lost its last gets a blank one. */
 export function withOpenChat(projects: StudioProject[], blank: (project: StudioProject) => ProjectChat): StudioProject[] {
   return projects.map((p) => (p.chats.some((c) => !c.archived) ? p : { ...p, chats: [blank(p), ...p.chats] }));
+}
+
+/** When a chat was last written in, or made if it is empty. Ids hold the time, in decimal or base 36. */
+export function chatTime(chat: ProjectChat): number | null {
+  const id = chat.messages.at(-1)?.id ?? chat.id;
+  const decimal = /_(\d{13})(?:_|$)/.exec(id)?.[1];
+  const short = /_([0-9a-z]{8})(?:_|$)/.exec(id)?.[1];
+  return decimal ? Number(decimal) : short ? parseInt(short, 36) : null;
+}
+
+/** "2 ngày trước" / "2d ago"; a date once it is more than 30 days. */
+export function timeAgo(time: number, now: number): string {
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) return t("Vừa xong", "Just now");
+  if (minutes < 60) return t(`${minutes} phút trước`, `${minutes}m ago`);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t(`${hours} giờ trước`, `${hours}h ago`);
+  const days = Math.floor(hours / 24);
+  if (days <= 30) return t(`${days} ngày trước`, `${days}d ago`);
+  return new Date(time).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }

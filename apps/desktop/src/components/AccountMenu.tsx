@@ -63,7 +63,8 @@ export function AccountMenu({
       triggerClassName="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[14px] text-ink hover:bg-hover"
       side="top"
       hasSubmenus
-      popoverClassName="w-[290px]"
+      tooltip={false}
+      popoverClassName="w-[272px]"
     >
       {(close) => {
         const run = (action: () => void) => () => {
@@ -73,7 +74,7 @@ export function AccountMenu({
         const web = (path: string) => run(() => onOpenWeb(path));
         return (
           <>
-            <div className="truncate px-2.5 pt-1.5 pb-1 text-[13px] text-faint">{userEmail ?? userLabel ?? t("Chưa đăng nhập", "Not signed in")}</div>
+            <div className="truncate px-2.5 pt-1.5 pb-1 text-[14px]/5 text-faint">{userEmail ?? userLabel ?? t("Chưa đăng nhập", "Not signed in")}</div>
             {authStatus && <div role="status" className="px-2.5 pb-1 text-[12px] text-faint">{authStatus}</div>}
             <MenuItem icon={Settings} label={t("Cài đặt", "Settings")} trailing="Ctrl+," onClick={run(onOpenSettings)} />
             {usage && (

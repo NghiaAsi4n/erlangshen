@@ -28,7 +28,7 @@ export function ChatMenu({ chat, projectId, projects, actions, busy, onRename, t
   const others = projects.filter((p) => p.id !== projectId);
   return (
     <Menu
-      label={t(`Tuỳ chọn cho ${chat.title}`, `Options for ${chat.title}`)}
+      label={t(`Tuỳ chọn khác cho ${chat.title}`, `More options for ${chat.title}`)}
       trigger={<Ellipsis className="h-4 w-4" />}
       triggerClassName={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink ${triggerClassName}`}
       side="bottom"

@@ -198,7 +198,7 @@ export function StudioArtifactPanel({
             type="button"
             disabled={!canUndo}
             onClick={onUndo}
-            title={t("Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)")}
+            data-tip={t("Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)")}
             className="rounded-md p-1 text-muted hover:bg-hover hover:text-ink disabled:opacity-30"
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -207,7 +207,7 @@ export function StudioArtifactPanel({
             type="button"
             disabled={!canRedo}
             onClick={onRedo}
-            title={t("Làm lại (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}
+            data-tip={t("Làm lại (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}
             className="rounded-md p-1 text-muted hover:bg-hover hover:text-ink disabled:opacity-30"
           >
             <Redo2 className="h-3.5 w-3.5" />
@@ -215,7 +215,7 @@ export function StudioArtifactPanel({
           <button
             type="button"
             onClick={onClose}
-            title={t("Đóng Studio", "Close Studio")}
+            data-tip={t("Đóng Studio", "Close Studio")}
             className="rounded-md p-1 text-muted transition hover:bg-hover hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -268,7 +268,7 @@ export function StudioArtifactPanel({
                 <button
                   type="button"
                   onClick={onPickVideoFile}
-                  title={t("Chọn file video", "Choose a video file")}
+                  data-tip={t("Chọn file video", "Choose a video file")}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-hover px-2.5 py-1.5 text-[11px] text-ink hover:bg-hover"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-muted" />
@@ -337,7 +337,7 @@ export function StudioArtifactPanel({
                   type="button"
                   disabled={busy || !videoPath}
                   onClick={onRecognizeDialogue}
-                  title={t("Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB.", "Runs on this computer. The first time, it downloads a recogniser of about 500 MB.")}
+                  data-tip={t("Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB.", "Runs on this computer. The first time, it downloads a recogniser of about 500 MB.")}
                   className="rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-white hover:bg-ink/85 disabled:opacity-40"
                 >
                   {t("Nghe lời thoại", "Listen to dialogue")}

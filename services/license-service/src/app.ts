@@ -72,6 +72,12 @@ export function createLicenseApp(store: LicenseStore) {
     });
   });
 
+  app.get("/auth/entitlements/usage", async (c) => {
+    const auth = extractAuth(c);
+    if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);
+    return c.json({ items: await store.listQuotaEvents(auth.userId) });
+  });
+
   app.post("/auth/subscription", async (c) => {
     const auth = extractAuth(c);
     if (!auth) return c.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, 401);

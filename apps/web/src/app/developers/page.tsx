@@ -7,6 +7,7 @@ const ENDPOINTS = [
   { method: "POST", path: "/api/v1/auth/google", service: "auth-service", desc: "Sign in with a Google ID token" },
   { method: "POST", path: "/api/v1/auth/desktop/flow", service: "auth-service", desc: "Create desktop pairing flow with HWID" },
   { method: "GET", path: "/api/v1/auth/entitlements", service: "license-service", desc: "Fetch plan features, quota & seat limits" },
+  { method: "GET", path: "/api/v1/auth/entitlements/usage", service: "license-service", desc: "List the latest AI credit charges & refunds" },
   { method: "POST", path: "/api/v1/auth/checkout/orders", service: "license-service", desc: "Create VietQR payment order (ES* transfer code)" },
   { method: "POST", path: "/api/v1/auth/checkout/orders/:id/confirm", service: "license-service", desc: "Confirm order (sandbox dev / admin / internal secret)" },
   { method: "POST", path: "/api/v1/ai/script/generate", service: "ai-gateway-service", desc: "Generate narration script (Gemini / DeepSeek / OpenAI)" },

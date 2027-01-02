@@ -13,6 +13,7 @@ import {
   type PaidPlanTier,
   type PlanEntitlements,
   type PlanTier,
+  type QuotaEvent,
   type PromptPreset,
   type PublicSystemInfo,
   type ReleaseItem,
@@ -210,6 +211,7 @@ export const api = {
       quota: { used: number; limit: number; remaining: number };
       workstations: { active: number; limit: number };
     }>("/auth/entitlements", { requiresAuth: true }),
+  listQuotaEvents: () => request<{ items: QuotaEvent[] }>("/auth/entitlements/usage", { requiresAuth: true }),
   updateSubscription: (plan: PlanTier, billing_cycle: BillingCycle) =>
     request<{ subscription: SubscriptionRecord }>("/auth/subscription", {
       method: "POST",

@@ -1353,7 +1353,7 @@ export function App() {
                 {/* The greeting stays centred; the hound has the free space to its right */}
                 <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)] [@media(max-height:260px)]:hidden">
                   <h1 className="col-start-2 flex items-center gap-3 pb-6 font-serif text-[34px] leading-tight tracking-[-0.02em]">
-                    <img src={weaponMark} alt="" className="h-11 w-11 shrink-0" />
+                    <img src={weaponMark} alt="" className="h-14 shrink-0" />
                     <span className="text-balance">{greeting}</span>
                   </h1>
                   <Hound />

@@ -221,6 +221,14 @@ export interface DesktopAuthFlow {
   expires_at: string;
 }
 
+/** One change of the AI credits. A refund has negative credits. */
+export interface QuotaEvent {
+  id: number;
+  credits: number;
+  action: string;
+  created_at: string;
+}
+
 export interface SubscriptionRecord {
   user_id: string;
   plan: PlanTier;

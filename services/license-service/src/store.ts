@@ -8,6 +8,7 @@ import {
   type LicensedDevice,
   type PaidPlanTier,
   type PlanTier,
+  type QuotaEvent,
   type SubscriptionRecord,
 } from "@erlangshen/contracts";
 
@@ -65,6 +66,7 @@ const MIGRATIONS = [
      action text NOT NULL,
      created_at timestamptz NOT NULL DEFAULT now()
    );`,
+  "CREATE INDEX quota_events_user ON quota_events (user_id, id DESC)",
 ];
 
 const SUB = `user_id, plan, billing_cycle, status, max_workstations, monthly_quota_credits,
@@ -178,6 +180,14 @@ export class LicenseStore {
       );
       await this.logQuota(sql, userId, -credits, action);
     });
+  }
+
+  /** The latest changes of the user's AI credits, newest first. */
+  async listQuotaEvents(userId: string): Promise<QuotaEvent[]> {
+    return this.db.query<QuotaEvent>(
+      "SELECT id::int, credits, action, created_at FROM quota_events WHERE user_id = $1 ORDER BY quota_events.id DESC LIMIT 50",
+      [userId],
+    );
   }
 
   private async logQuota(sql: Sql, userId: string, credits: number, action: string) {

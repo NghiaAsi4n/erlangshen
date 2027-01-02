@@ -173,6 +173,17 @@ describe("license-service", () => {
     expect((await store.getSubscription("usr_free")).used_quota_credits).toBe(60);
   });
 
+  it("shows users the history of their own credits only, newest first", async () => {
+    const { store, app } = await setup();
+    await store.consumeQuota("usr_h", 9, "script_generate");
+    await store.refundQuota("usr_h", 9, "script_generate_refund");
+    await store.consumeQuota("usr_other", 2, "voice_synthesize");
+    const res = await app.request("/auth/entitlements/usage", { headers: { Authorization: bearer("usr_h") } });
+    const { items } = (await res.json()) as { items: { credits: number; action: string }[] };
+    expect(items.map((e) => [e.action, e.credits])).toEqual([["script_generate_refund", -9], ["script_generate", 9]]);
+    expect((await app.request("/auth/entitlements/usage")).status).toBe(401);
+  });
+
   it("resets the quota each month and ends a plan that was not renewed", async () => {
     const { store } = await setup();
     await store.setPlan("usr_a", "pro", "monthly");

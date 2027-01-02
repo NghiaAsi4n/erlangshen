@@ -9,6 +9,7 @@ import type {
   LangCode,
   LicensedDevice,
   PlanEntitlements,
+  QuotaEvent,
   SubscriptionRecord,
   UserProfile,
   WorkspaceMode,
@@ -19,7 +20,15 @@ import { api, getAccessToken, updateStoredUser } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { useVbeeReady } from "@/lib/useVbeeReady";
 
-type TabId = "overview" | "devices" | "orders" | "sessions" | "settings";
+type TabId = "overview" | "usage" | "devices" | "orders" | "sessions" | "settings";
+
+/** Actions that ai-gateway-service charges for: Vietnamese, English. */
+const QUOTA_ACTIONS: Record<string, [string, string]> = {
+  script_generate: ["Viết kịch bản", "Script"],
+  script_generate_refund: ["Hoàn credit kịch bản", "Script refund"],
+  voice_synthesize: ["Tạo giọng đọc", "Voiceover"],
+  voice_synthesize_refund: ["Hoàn credit giọng đọc", "Voiceover refund"],
+};
 
 export default function PortalPage() {
   const router = useRouter();
@@ -32,18 +41,20 @@ export default function PortalPage() {
   const [ent, setEnt] = useState<PlanEntitlements | null>(null);
   const [devices, setDevices] = useState<LicensedDevice[]>([]);
   const [orders, setOrders] = useState<CheckoutOrderRecord[]>([]);
+  const [usage, setUsage] = useState<QuotaEvent[] | null>(null);
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
   async function loadAll() {
     try {
-      const [meRes, subRes, devRes, ordRes, sesRes] = await Promise.all([
+      const [meRes, subRes, devRes, ordRes, sesRes, useRes] = await Promise.all([
         api.getMe(),
         api.getSubscription(),
         api.listDevices(),
         api.listCheckoutOrders().catch(() => ({ items: [] as CheckoutOrderRecord[] })),
         api.listSessions(),
+        api.listQuotaEvents().catch(() => null),
       ]);
       setUser(meRes.user);
       setSub(subRes.subscription);
@@ -51,6 +62,7 @@ export default function PortalPage() {
       setDevices(devRes.items);
       setOrders(ordRes.items);
       setSessions(sesRes.items);
+      setUsage(useRes?.items ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Không thể tải dữ liệu Portal", "Could not load the portal"));
     }
@@ -96,11 +108,16 @@ export default function PortalPage() {
 
   const TABS: Array<{ id: TabId; label: string }> = [
     { id: "overview", label: "Overview" },
+    { id: "usage", label: "AI Credits" },
     { id: "devices", label: `Devices (${devices.length})` },
     { id: "orders", label: `Orders (${orders.length})` },
     { id: "sessions", label: `Sessions (${sessions.length})` },
     { id: "settings", label: "Settings" },
   ];
+
+  const now = new Date();
+  const resets = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString(locale);
+  const creditsLeft = sub ? Math.max(0, sub.monthly_quota_credits - sub.used_quota_credits) : 0;
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-28">
@@ -175,13 +192,18 @@ export default function PortalPage() {
 
             <div className="border border-white/20 bg-[#050505] p-6">
               <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase text-white/50">
-                <span>AI Quota</span>
+                <span>{t("AI Credits còn lại", "AI credits left")}</span>
                 <Cpu className="h-4 w-4 text-[#10b981]" />
               </div>
               <div className="mt-3 font-mono-tech text-2xl font-bold text-white">
-                {sub ? `${sub.used_quota_credits} / ${sub.monthly_quota_credits}` : "0 / 0"}
+                {sub ? `${creditsLeft.toLocaleString(locale)} / ${sub.monthly_quota_credits.toLocaleString(locale)}` : "—"}
               </div>
-              <p className="mt-1 text-xs text-white/55">{t("Credits đã dùng trong chu kỳ tháng", "Credits used this month")}</p>
+              <p className="mt-1 text-xs text-white/55">
+                {t(`Đã dùng ${(sub?.used_quota_credits ?? 0).toLocaleString(locale)} · đặt lại ${resets}`, `${(sub?.used_quota_credits ?? 0).toLocaleString(locale)} used · resets ${resets}`)}
+              </p>
+              <button type="button" onClick={() => setTab("usage")} className="mt-4 font-mono-tech text-xs text-white underline underline-offset-4">
+                {t("Xem lịch sử →", "View history →")}
+              </button>
             </div>
 
             <div className="border border-white/20 bg-[#050505] p-6">
@@ -217,6 +239,41 @@ export default function PortalPage() {
             </div>
           )}
         </div>
+      )}
+
+      {tab === "usage" && (
+        <section className="mt-8 border border-white/20 bg-[#050505] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-4">
+            <h2 className="flex items-center gap-2 font-eurostile text-sm font-semibold uppercase text-white">
+              <Cpu className="h-4 w-4 text-[#10b981]" />
+              {t("Lịch sử AI Credits", "AI credit history")}
+            </h2>
+            <span className="font-mono-tech text-xs text-white/55">
+              {t(`Còn ${creditsLeft.toLocaleString(locale)} · đặt lại ${resets}`, `${creditsLeft.toLocaleString(locale)} left · resets ${resets}`)}
+            </span>
+          </div>
+          <div className="divide-y divide-white/10 text-xs">
+            {!usage ? (
+              <p className="py-6 text-red-300">{t("Không tải được lịch sử credit.", "Could not load the credit history.")}</p>
+            ) : usage.length === 0 ? (
+              <p className="py-6 text-white/50">{t("Chưa có lần dùng credit nào.", "No credits used yet.")}</p>
+            ) : (
+              usage.map((e) => (
+                <div key={e.id} className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="font-medium text-white">{QUOTA_ACTIONS[e.action]?.[lang === "vi" ? 0 : 1] ?? e.action}</div>
+                    <div className="font-mono-tech text-[11px] text-white/50">{new Date(e.created_at).toLocaleString(locale)}</div>
+                  </div>
+                  <span className={`font-mono-tech ${e.credits < 0 ? "text-[#10b981]" : "text-white"}`}>
+                    {e.credits < 0 ? "+" : "−"}
+                    {Math.abs(e.credits).toLocaleString(locale)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+          <p className="mt-4 text-[11px] text-white/45">{t("Hiện 50 lần gần nhất.", "Shows the latest 50 changes.")}</p>
+        </section>
       )}
 
       {tab === "devices" && (

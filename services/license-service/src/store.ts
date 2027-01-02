@@ -67,7 +67,12 @@ const MIGRATIONS = [
      created_at timestamptz NOT NULL DEFAULT now()
    );`,
   "CREATE INDEX quota_events_user ON quota_events (user_id, id DESC)",
+  `ALTER TABLE quota_events ADD COLUMN status text NOT NULL DEFAULT 'settled';
+   CREATE INDEX quota_events_pending ON quota_events (user_id) WHERE status = 'pending';`,
 ];
+
+/** Longer than any AI request takes. A charge nobody settled by then lost its AI gateway, so it is returned. */
+const CHARGE_HOLD = "30 minutes";
 
 const SUB = `user_id, plan, billing_cycle, status, max_workstations, monthly_quota_credits,
   used_quota_credits, renews_at, updated_at`;
@@ -116,8 +121,9 @@ export class LicenseStore {
 
   // Subscriptions
 
-  /** Creates the free plan on first use, starts a new quota month and ends a lapsed paid plan. */
+  /** Creates the free plan on first use, starts a new quota month, ends a lapsed paid plan and returns abandoned charges. */
   async getSubscription(userId: string, sql: Sql = this.db): Promise<SubscriptionRecord> {
+    await this.returnCharges(userId, null, sql);
     await sql.query(
       `INSERT INTO subscriptions (user_id, max_workstations, monthly_quota_credits)
        VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -157,41 +163,78 @@ export class LicenseStore {
     return sub;
   }
 
-  /** Returns undefined, taking nothing, when the credits left this month are not enough. */
-  async consumeQuota(userId: string, credits: number, action: string): Promise<SubscriptionRecord | undefined> {
+  /**
+   * Returns undefined, taking nothing, when the credits left this month are not enough. The charge stays pending until
+   * `settleCharge` or `refundCharge`.
+   */
+  async consumeQuota(
+    userId: string,
+    credits: number,
+    action: string,
+  ): Promise<{ subscription: SubscriptionRecord; chargeId: number } | undefined> {
     await this.getSubscription(userId);
     return this.db.tx(async (sql) => {
       // The check and the deduction are one statement, so parallel requests cannot overspend
-      const [sub] = await sql.query<SubscriptionRecord>(
+      const [subscription] = await sql.query<SubscriptionRecord>(
         `UPDATE subscriptions SET used_quota_credits = used_quota_credits + $2
          WHERE user_id = $1 AND used_quota_credits + $2 <= monthly_quota_credits RETURNING ${SUB}`,
         [userId, credits],
       );
-      if (sub) await this.logQuota(sql, userId, credits, action);
-      return sub;
+      if (!subscription) return undefined;
+      const [charge] = await sql.query<{ id: number }>(
+        "INSERT INTO quota_events (user_id, credits, action, status) VALUES ($1, $2, $3, 'pending') RETURNING id::int",
+        [userId, credits, action],
+      );
+      return { subscription, chargeId: charge.id };
     });
   }
 
-  async refundQuota(userId: string, credits: number, action: string): Promise<void> {
-    await this.db.tx(async (sql) => {
-      await sql.query(
-        "UPDATE subscriptions SET used_quota_credits = greatest(0, used_quota_credits - $2) WHERE user_id = $1",
-        [userId, credits],
-      );
-      await this.logQuota(sql, userId, -credits, action);
-    });
+  /** The user got the result, so the charge is final. Returns false when it was already settled or returned. */
+  async settleCharge(userId: string, chargeId: number): Promise<boolean> {
+    const rows = await this.db.query(
+      "UPDATE quota_events SET status = 'settled' WHERE id = $1 AND user_id = $2 AND status = 'pending' RETURNING id",
+      [chargeId, userId],
+    );
+    return rows.length > 0;
+  }
+
+  /** Returns false, giving nothing back, when the charge was already settled or returned. */
+  async refundCharge(userId: string, chargeId: number): Promise<boolean> {
+    return (await this.returnCharges(userId, chargeId, this.db)) > 0;
+  }
+
+  /** Gives back one pending charge, or with null all that are past the hold. Returns how many. */
+  private async returnCharges(userId: string, chargeId: number | null, sql: Sql): Promise<number> {
+    // One statement, so a charge is never marked as returned without its credits. Credits of an earlier month are not
+    // added to this one. Locked rows are being settled or returned by another request
+    const [{ n }] = await sql.query<{ n: number }>(
+      `WITH due AS (
+         SELECT id FROM quota_events WHERE user_id = $1 AND status = 'pending'
+           AND CASE WHEN $2::bigint IS NULL THEN created_at < now() - interval '${CHARGE_HOLD}' ELSE id = $2 END
+         FOR UPDATE SKIP LOCKED
+       ), returned AS (
+         UPDATE quota_events e SET status = 'refunded' FROM due WHERE e.id = due.id
+         RETURNING e.user_id, e.credits, e.action, date_trunc('month', e.created_at)::date AS month
+       ), logged AS (
+         INSERT INTO quota_events (user_id, credits, action) SELECT user_id, -credits, action || '_refund' FROM returned
+       ), credited AS (
+         UPDATE subscriptions s SET used_quota_credits = greatest(0, s.used_quota_credits - r.credits)
+         FROM (SELECT month, sum(credits)::int AS credits FROM returned GROUP BY month) r
+         WHERE s.user_id = $1 AND s.quota_month = r.month
+       )
+       SELECT count(*)::int AS n FROM returned`,
+      [userId, chargeId],
+    );
+    return n;
   }
 
   /** The latest changes of the user's AI credits, newest first. */
   async listQuotaEvents(userId: string): Promise<QuotaEvent[]> {
+    await this.returnCharges(userId, null, this.db);
     return this.db.query<QuotaEvent>(
       "SELECT id::int, credits, action, created_at FROM quota_events WHERE user_id = $1 ORDER BY quota_events.id DESC LIMIT 50",
       [userId],
     );
-  }
-
-  private async logQuota(sql: Sql, userId: string, credits: number, action: string) {
-    await sql.query("INSERT INTO quota_events (user_id, credits, action) VALUES ($1, $2, $3)", [userId, credits, action]);
   }
 
   // Orders

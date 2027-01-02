@@ -52,9 +52,47 @@ def test_production_without_keys_refuses_before_charging(monkeypatch):
 @pytest.fixture
 def ledger(monkeypatch):
     entries = []
-    monkeypatch.setattr(main, "_consume_quota", lambda user, credits, action: entries.append(credits))
-    monkeypatch.setattr(main, "_refund_quota", lambda user, credits, action: entries.append(-credits))
+
+    def consume(user, credits, action):
+        entries.append(credits)
+        return len(entries)
+
+    def close(user, charge_id, outcome):
+        if outcome == "refund":
+            entries.append(-entries[charge_id - 1])
+
+    monkeypatch.setattr(main, "_consume_quota", consume)
+    monkeypatch.setattr(main, "_close_charge", close)
     return entries
+
+
+@pytest.mark.parametrize(
+    ("narrate", "status", "closed"),
+    [
+        (lambda *a: '[{"scene": 1, "narration": "Một"}]', 200, "settle"),
+        (lambda *a: "not JSON", 502, "refund"),
+        (lambda *a: 1 / 0, 500, "refund"),  # a bug in this service must not cost the user credits either
+    ],
+)
+@pytest.mark.parametrize("closing_works", [True, False])
+def test_each_charge_is_settled_or_refunded(monkeypatch, narrate, status, closed, closing_works):
+    calls = []
+
+    def post(path, payload):
+        calls.append((path, payload))
+        if path.endswith("consume"):
+            return httpx.Response(200, json={"charge_id": 7})
+        if not closing_works:
+            raise main.HTTPException(status_code=503, detail="down")
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(main, "_license_post", post)
+    monkeypatch.setattr(main, "_call_gemini", narrate)
+    safe_client = TestClient(main.app, raise_server_exceptions=False)
+    assert safe_client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == status
+    assert [path for path, _ in calls] == ["/internal/quota/consume", f"/internal/quota/{closed}"]
+    assert calls[1][1] == {"user_id": TRUSTED["x-user-id"], "charge_id": 7}
 
 
 def gemini(text):
@@ -381,7 +419,7 @@ def test_unvouched_requests_are_rejected(headers):
 @pytest.mark.parametrize(
     ("upstream", "expected"),
     [
-        (httpx.Response(200, json={}), 200),
+        (httpx.Response(200, json={"charge_id": 1}), 200),
         (httpx.Response(402, json={}), 402),
         (httpx.Response(403, json={"code": "FORBIDDEN"}), 503),
         (httpx.ConnectError("down"), 503),

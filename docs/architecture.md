@@ -14,7 +14,8 @@ The diagram is in the [README](../README.md#architecture).
 4. `ai-gateway-service` charges credits at `license-service` before it calls a provider, and returns them when the
    provider fails. If `license-service` cannot be reached, the request is refused.
 
-Known limit: if the AI gateway is stopped between the charge and the result, those credits are not returned.
+A charge stays pending until the gateway settles or refunds it. If the gateway stops in between, `license-service` returns
+the credits itself once the charge is 30 minutes old, the next time the account is read.
 
 ## Data
 

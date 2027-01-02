@@ -101,10 +101,14 @@ try {
   if ($scriptRes.mode -ne "offline-mock" -or $scriptRes.credits_used -ne 0) { throw "A script without an AI provider must be labelled as a mock and free" }
   Assert-Status 503 "$gw/api/v1/ai/voice/synthesize" -Method Post -Headers $hdr -Body $vbeeBody
   $internalHdr = @{ "x-internal-service-secret" = $env:INTERNAL_SERVICE_SECRET }
-  $null = Invoke-RestMethod -Method Post -Uri "$env:LICENSE_SERVICE_URL/internal/quota/consume" -Headers $internalHdr -ContentType "application/json" -Body (@{ user_id = $reg.user.id; credits = 7; action = "e2e" } | ConvertTo-Json)
+  function Send-Quota($Path, $Body) { Invoke-RestMethod -Method Post -Uri "$env:LICENSE_SERVICE_URL/internal/quota/$Path" -Headers $internalHdr -ContentType "application/json" -Body (@{ user_id = $reg.user.id } + $Body | ConvertTo-Json) }
+  $kept = Send-Quota "consume" @{ credits = 7; action = "e2e" }
+  $returned = Send-Quota "consume" @{ credits = 5; action = "e2e" }
+  $null = Send-Quota "settle" @{ charge_id = $kept.charge_id }
+  $null = Send-Quota "refund" @{ charge_id = $returned.charge_id }
   $subAfter = Invoke-RestMethod -Uri "$gw/api/v1/auth/subscription" -Headers $hdr
   if ($subAfter.subscription.used_quota_credits -ne 7) { throw "Expected 7 credits used, got $($subAfter.subscription.used_quota_credits)" }
-  Write-Output "   OK: mock script free, voice refused by plan (403) and by missing provider (503) without charge, quota counted"
+  Write-Output "   OK: mock script free, voice refused by plan (403) and by missing provider (503) without charge, quota counted and refunded"
 
   Write-Output "6) VietQR Checkout + Roadmap + Contact + Presets"
   $ord = Invoke-RestMethod -Method Post -Uri "$gw/api/v1/auth/checkout/orders" -Headers $hdr -ContentType "application/json" -Body (@{ plan = "ultra"; billing_cycle = "monthly" } | ConvertTo-Json)

@@ -167,16 +167,54 @@ describe("license-service", () => {
   it("never spends more credits than the plan has, even in parallel", async () => {
     const { store } = await setup();
     const results = await Promise.all(Array.from({ length: 5 }, () => store.consumeQuota("usr_free", 30, "test")));
-    expect(results.filter(Boolean)).toHaveLength(3);
-    expect((await store.getSubscription("usr_free")).used_quota_credits).toBe(90);
-    await store.refundQuota("usr_free", 30, "test");
-    expect((await store.getSubscription("usr_free")).used_quota_credits).toBe(60);
+    const charges = results.filter((r) => r !== undefined);
+    expect(charges).toHaveLength(3);
+    const used = async () => (await store.getSubscription("usr_free")).used_quota_credits;
+    expect(await used()).toBe(90);
+    expect(await store.refundCharge("usr_other", charges[0].chargeId)).toBe(false); // someone else's charge
+    expect(await store.refundCharge("usr_free", charges[0].chargeId)).toBe(true);
+    expect(await store.refundCharge("usr_free", charges[0].chargeId)).toBe(false); // only once
+    expect(await store.settleCharge("usr_free", charges[1].chargeId)).toBe(true);
+    expect(await store.refundCharge("usr_free", charges[1].chargeId)).toBe(false); // the result was delivered
+    expect(await used()).toBe(60);
+  });
+
+  it("returns a charge that was never settled, once, and leaves settled and recent ones alone", async () => {
+    const { store, app } = await setup();
+    const charge = async (credits: number) => (await store.consumeQuota("usr_lost", credits, "script_generate"))!.chargeId;
+    await charge(9);
+    await store.settleCharge("usr_lost", await charge(5));
+    await store.db.query("UPDATE quota_events SET created_at = now() - interval '31 minutes'");
+    // Keeps the test right in the first half hour of a month too
+    await store.db.query("UPDATE subscriptions SET quota_month = date_trunc('month', now() - interval '31 minutes')");
+    await charge(3);
+    await Promise.all([store.getSubscription("usr_lost"), store.getSubscription("usr_lost")]);
+    const events = await store.listQuotaEvents("usr_lost");
+    expect(events.filter((e) => e.credits < 0).map((e) => [e.action, e.credits])).toEqual([["script_generate_refund", -9]]);
+
+    const internal = { ...json, "x-internal-service-secret": requireSecret("INTERNAL_SERVICE_SECRET") };
+    const settle = (body: unknown, headers: Record<string, string> = internal) =>
+      app.request("/internal/quota/settle", { method: "POST", headers, body: JSON.stringify(body) });
+    const last = { user_id: "usr_lost", charge_id: await charge(1) };
+    expect((await settle(last, json)).status).toBe(403);
+    expect((await settle({ user_id: "usr_lost" })).status).toBe(400);
+    expect((await settle(last)).status).toBe(200);
+    expect((await settle(last)).status).toBe(409);
+  });
+
+  it("does not add the credits of last month's charge to this month", async () => {
+    const { store } = await setup();
+    const old = (await store.consumeQuota("usr_m", 9, "test"))!.chargeId;
+    await store.db.query("UPDATE quota_events SET created_at = created_at - interval '1 month'");
+    await store.db.query("UPDATE subscriptions SET used_quota_credits = 20");
+    expect(await store.refundCharge("usr_m", old)).toBe(true);
+    expect((await store.getSubscription("usr_m")).used_quota_credits).toBe(20);
   });
 
   it("shows users the history of their own credits only, newest first", async () => {
     const { store, app } = await setup();
-    await store.consumeQuota("usr_h", 9, "script_generate");
-    await store.refundQuota("usr_h", 9, "script_generate_refund");
+    const charge = await store.consumeQuota("usr_h", 9, "script_generate");
+    await store.refundCharge("usr_h", charge!.chargeId);
     await store.consumeQuota("usr_other", 2, "voice_synthesize");
     const res = await app.request("/auth/entitlements/usage", { headers: { Authorization: bearer("usr_h") } });
     const { items } = (await res.json()) as { items: { credits: number; action: string }[] };

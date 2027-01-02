@@ -7,8 +7,9 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Literal
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -192,24 +193,42 @@ def _check_entitlement(user_id: str, feature: str) -> None:
     raise HTTPException(status_code=503, detail="Could not verify plan entitlements")
 
 
-def _consume_quota(user_id: str, credits: int, action: str) -> None:
+def _consume_quota(user_id: str, credits: int, action: str) -> int | None:
+    """Take the credits and return the id of the pending charge, or None in dev mode without a license-service."""
     res = _license_post("/internal/quota/consume", {"user_id": user_id, "credits": credits, "action": action})
-    if res is None or res.status_code == 200:
-        return
+    if res is None:
+        return None
+    if res.status_code == 200:
+        return res.json()["charge_id"]
     if res.status_code == 402:
         raise HTTPException(status_code=402, detail="Monthly AI quota exceeded")
     raise HTTPException(status_code=503, detail="Could not verify AI quota")
 
 
-def _refund_quota(user_id: str, credits: int, action: str) -> None:
+def _close_charge(user_id: str, charge_id: int | None, outcome: Literal["settle", "refund"]) -> None:
+    """Never raises: license-service returns the credits of a charge that stays open by itself."""
+    if charge_id is None:
+        return
     try:
-        res = _license_post("/internal/quota/refund", {"user_id": user_id, "credits": credits, "action": action})
+        res = _license_post(f"/internal/quota/{outcome}", {"user_id": user_id, "charge_id": charge_id})
         if res is None or res.status_code == 200:
             return
         reason = f"HTTP {res.status_code}"
     except HTTPException as exc:
         reason = exc.detail
-    log.error("could not refund %s credits to %s: %s", credits, user_id, reason)
+    log.error("could not %s charge %s of %s: %s", outcome, charge_id, user_id, reason)
+
+
+@contextmanager
+def _charged(user_id: str, credits: int, action: str) -> Iterator[None]:
+    """Charge for the work inside the block, and return the credits if it fails for any reason."""
+    charge_id = _consume_quota(user_id, credits, action)
+    try:
+        yield
+    except BaseException:
+        _close_charge(user_id, charge_id, "refund")
+        raise
+    _close_charge(user_id, charge_id, "settle")
 
 
 class ProviderError(Exception):
@@ -536,20 +555,20 @@ def generate_script(
     prompt = _script_prompt(req, tone, preset["prompt_template"] if preset else "")
     # A film can have hundreds of shots, while the script is as long as the target duration
     credits = min(MAX_SCRIPT_CREDITS, max(5, len(req.scenes) * 3)) if providers else 0
-    if credits:
-        _consume_quota(user_id, credits, "script_generate")
-
     model, provider, narrations = "offline-mock", "offline-mock", {}
-    for provider, model, call in providers:
-        try:
-            narrations = _parse_narrations(call(prompt, model, req.effort), req.scenes)
-            break
-        except ProviderError as exc:
-            log.warning("%s (%s) failed: %s", provider, model, exc)
-    if providers and not narrations:
-        _refund_quota(user_id, credits, "script_generate_refund")
-        raise HTTPException(status_code=502, detail="The AI provider failed. Your credits were returned; try again.")
-    if not providers:  # dev mode only, labelled as such in the response and free of charge
+    if providers:
+        with _charged(user_id, credits, "script_generate"):
+            for provider, model, call in providers:
+                try:
+                    narrations = _parse_narrations(call(prompt, model, req.effort), req.scenes)
+                    break
+                except ProviderError as exc:
+                    log.warning("%s (%s) failed: %s", provider, model, exc)
+            if not narrations:
+                raise HTTPException(
+                    status_code=502, detail="The AI provider failed. Your credits were returned; try again."
+                )
+    else:  # dev mode only, labelled as such in the response and free of charge
         narrations = {s.index: f"[offline-mock] {s.transcript or s.summary or f'Scene {s.index}'}" for s in req.scenes}
 
     lines = [
@@ -580,18 +599,17 @@ def synthesize_voice(
     texts = req.parts or [req.text]
     words = sum(len(text.split()) for text in texts)
     credits = max(2, words // 20)
-    _consume_quota(user_id, credits, "voice_synthesize")
-    try:
-        speak = _vbee if req.provider == "vbee" else _edge_tts
-        # Edge-TTS drops connections when many are opened at once
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            recordings = list(pool.map(lambda text: speak(text, req.voice_id, req.speed), texts))
-    except ProviderError as exc:
-        log.warning("voice synthesis failed: %s", exc)
-        _refund_quota(user_id, credits, "voice_synthesize_refund")
-        raise HTTPException(
-            status_code=502, detail="Voice synthesis failed. Your credits were returned; try again."
-        ) from exc
+    speak = _vbee if req.provider == "vbee" else _edge_tts
+    with _charged(user_id, credits, "voice_synthesize"):
+        try:
+            # Edge-TTS drops connections when many are opened at once
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                recordings = list(pool.map(lambda text: speak(text, req.voice_id, req.speed), texts))
+        except ProviderError as exc:
+            log.warning("voice synthesis failed: %s", exc)
+            raise HTTPException(
+                status_code=502, detail="Voice synthesis failed. Your credits were returned; try again."
+            ) from exc
     return {
         "provider": req.provider,
         "voice_id": req.voice_id,

@@ -240,27 +240,37 @@ export function createLicenseApp(store: LicenseStore) {
     return c.json({ allowed, plan: sub.plan, entitlements: ent }, allowed ? 200 : 403);
   });
 
-  // Internal AI Quota Consumption
+  // Internal AI quota: a charge is pending until the caller settles or refunds it
   app.post("/internal/quota/consume", async (c) => {
     const body = z
       .object({ user_id: z.string().min(1), credits: z.number().int().positive(), action: z.string() })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid quota payload", code: "INVALID_INPUT" }, 400);
-    const sub = await store.consumeQuota(body.data.user_id, body.data.credits, body.data.action);
-    if (!sub) return c.json({ error: "Monthly AI quota exceeded", code: "QUOTA_EXCEEDED" }, 402);
+    const charge = await store.consumeQuota(body.data.user_id, body.data.credits, body.data.action);
+    if (!charge) return c.json({ error: "Monthly AI quota exceeded", code: "QUOTA_EXCEEDED" }, 402);
     return c.json({
-      remaining_credits: sub.monthly_quota_credits - sub.used_quota_credits,
-      used_quota_credits: sub.used_quota_credits,
+      charge_id: charge.chargeId,
+      remaining_credits: charge.subscription.monthly_quota_credits - charge.subscription.used_quota_credits,
+      used_quota_credits: charge.subscription.used_quota_credits,
     });
+  });
+
+  const ChargeRef = z.object({ user_id: z.string().min(1), charge_id: z.number().int().positive() });
+
+  app.post("/internal/quota/settle", async (c) => {
+    const body = ChargeRef.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Invalid quota payload", code: "INVALID_INPUT" }, 400);
+    const settled = await store.settleCharge(body.data.user_id, body.data.charge_id);
+    if (!settled) return c.json({ error: "No such pending charge", code: "CHARGE_NOT_PENDING" }, 409);
+    return c.json({ ok: true });
   });
 
   // Gives credits back when the provider failed after they were taken
   app.post("/internal/quota/refund", async (c) => {
-    const body = z
-      .object({ user_id: z.string().min(1), credits: z.number().int().positive(), action: z.string() })
-      .safeParse(await c.req.json().catch(() => null));
+    const body = ChargeRef.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Invalid quota payload", code: "INVALID_INPUT" }, 400);
-    await store.refundQuota(body.data.user_id, body.data.credits, body.data.action);
+    const refunded = await store.refundCharge(body.data.user_id, body.data.charge_id);
+    if (!refunded) return c.json({ error: "No such pending charge", code: "CHARGE_NOT_PENDING" }, 409);
     return c.json({ ok: true });
   });
 

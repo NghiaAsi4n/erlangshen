@@ -10,15 +10,17 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { EngineCapabilities, StudioProject } from "../types";
+import type { EngineCapabilities, ProjectChat, StudioProject } from "../types";
 import { t } from "../i18n";
 import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
+import { ChatMenu, TitleInput, type ChatActions } from "./ChatMenu";
 
 interface SidebarProps extends AccountMenuProps {
   projects: StudioProject[];
   activeProjectId: string;
   activeChatId: string;
   busyChatId: string | null;
+  chatActions: ChatActions;
   engine: EngineCapabilities;
   onSelectChat: (projectId: string, chatId: string) => void;
   onNewChat: () => void;
@@ -45,6 +47,7 @@ export function Sidebar({
   activeProjectId,
   activeChatId,
   busyChatId,
+  chatActions,
   engine,
   onSelectChat,
   onNewChat,
@@ -59,6 +62,9 @@ export function Sidebar({
   /** null while the search box is closed. */
   const [query, setQuery] = useState<string | null>(null);
 
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+
   const needle = (query ?? "").trim().toLowerCase();
   const visibleProjects = projects
     .map((p) => ({
@@ -66,6 +72,53 @@ export function Sidebar({
       chats: p.name.toLowerCase().includes(needle) ? p.chats : p.chats.filter((c) => c.title.toLowerCase().includes(needle)),
     }))
     .filter((p) => !needle || p.chats.length > 0);
+  const rows = visibleProjects.flatMap((project) => project.chats.map((chat) => ({ project, chat })));
+  const pinned = rows.filter(({ chat }) => chat.pinned && !chat.archived);
+  const archived = rows.filter(({ chat }) => chat.archived);
+
+  function chatRow(projectId: string, chat: ProjectChat) {
+    const selected = projectId === activeProjectId && chat.id === activeChatId;
+    if (renamingId === chat.id) {
+      return (
+        <TitleInput
+          key={chat.id}
+          title={chat.title}
+          className="h-9 w-full px-2.5 text-[14px]"
+          onDone={(title) => {
+            setRenamingId(null);
+            if (title) chatActions.onPatchChat(chat.id, { title, renamed: true });
+          }}
+        />
+      );
+    }
+    return (
+      <div key={chat.id} className={`group/chat flex h-9 items-center rounded-lg pr-1 hover:bg-hover has-[[aria-expanded=true]]:bg-hover ${selected ? "bg-hover" : ""}`}>
+        <button
+          type="button"
+          aria-current={selected || undefined}
+          title={chat.title}
+          onClick={() => onSelectChat(projectId, chat.id)}
+          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-1 pl-2.5 text-left text-[14px] text-ink"
+        >
+          <span className={`min-w-0 flex-1 truncate ${chat.unread ? "font-semibold" : ""}`}>{chat.title}</span>
+          {chat.id === busyChatId ? (
+            <span title={t("Đang xử lý", "Working")} className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-link" />
+          ) : (
+            chat.unread && <span title={t("Chưa đọc", "Unread")} className="h-2 w-2 shrink-0 rounded-full bg-link" />
+          )}
+        </button>
+        <ChatMenu
+          chat={chat}
+          projectId={projectId}
+          projects={projects}
+          actions={chatActions}
+          busy={chat.id === busyChatId}
+          onRename={() => setRenamingId(chat.id)}
+          triggerClassName="opacity-0 group-hover/chat:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        />
+      </div>
+    );
+  }
 
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-line bg-rail select-none">
@@ -101,6 +154,12 @@ export function Sidebar({
         {needle && visibleProjects.length === 0 && (
           <p className="px-2.5 text-[13px] text-faint">{t("Không tìm thấy phiên nào.", "No sessions found.")}</p>
         )}
+        {pinned.length > 0 && (
+          <section>
+            <h2 className="flex h-8 items-center px-2.5 text-[12.5px] text-faint">{t("Đã ghim", "Pinned")}</h2>
+            {pinned.map(({ project, chat }) => chatRow(project.id, chat))}
+          </section>
+        )}
         {visibleProjects.map((prj) => {
           const open = Boolean(needle) || !collapsed[prj.id];
           return (
@@ -130,24 +189,24 @@ export function Sidebar({
                 )}
               </div>
               {open &&
-                prj.chats.map((chat) => {
-                  const selected = prj.id === activeProjectId && chat.id === activeChatId;
-                  return (
-                    <button
-                      key={chat.id}
-                      type="button"
-                      aria-current={selected || undefined}
-                      onClick={() => onSelectChat(prj.id, chat.id)}
-                      className={`${ROW} ${selected ? "bg-hover" : ""}`}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-                      {chat.id === busyChatId && <span title={t("Đang xử lý", "Working")} className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-link" />}
-                    </button>
-                  );
-                })}
+                prj.chats.filter((chat) => !chat.pinned && !chat.archived).map((chat) => chatRow(prj.id, chat))}
             </section>
           );
         })}
+        {archived.length > 0 && (
+          <section>
+            <button
+              type="button"
+              aria-expanded={archiveOpen || Boolean(needle)}
+              onClick={() => setArchiveOpen((v) => !v)}
+              className="flex h-8 items-center gap-1.5 px-2.5 text-[12.5px] text-faint hover:text-ink"
+            >
+              {t("Đã lưu trữ", "Archived")} · {archived.length}
+              <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${archiveOpen || needle ? "" : "-rotate-90"}`} />
+            </button>
+            {(archiveOpen || needle) && archived.map(({ project, chat }) => chatRow(project.id, chat))}
+          </section>
+        )}
       </div>
 
       <div className="flex items-center gap-1 border-t border-line p-2">

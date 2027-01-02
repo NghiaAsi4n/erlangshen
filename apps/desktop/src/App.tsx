@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_VERSION, PLAN_ENTITLEMENTS, type LangCode, type PlanEntitlements, type PublicSystemInfo } from "@erlangshen/contracts";
 import { Film, WifiOff } from "lucide-react";
+import type { ChatActions } from "./components/ChatMenu";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
 import { FeedbackDialog, type FeedbackCategory } from "./components/FeedbackDialog";
@@ -12,7 +13,7 @@ import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
 import { getLang, locale, retranslate, setLang, t } from "./i18n";
-import { exportRefusal, isOlderVersion, localizeProject, readIntent, sceneDialogue, withUniqueIds, type Quota } from "./studio";
+import { exportRefusal, firstChat, isOlderVersion, localizeProject, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
 import type {
   ArtifactTab,
@@ -124,6 +125,23 @@ const INITIAL_PROJECTS: StudioProject[] = [
   },
 ];
 
+function blankChat(id: string, projectId: string): ProjectChat {
+  return {
+    id,
+    title: t("Phiên dựng phim mới", "New film session"),
+    updatedAt: t("Vừa xong", "Just now"),
+    videoPath: "",
+    youtubeUrl: "",
+    messages: [],
+    scenes: [],
+    scriptText: "",
+    tone: "cinematic",
+    language: "vi",
+    targetDurationSec: 90,
+    exportSettings: { ...DEFAULT_EXPORT, outputPath: `${projectId}_${Date.now()}.mp4` },
+  };
+}
+
 function loadInitialProjects(): StudioProject[] {
   try {
     const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
@@ -157,7 +175,7 @@ function errorText(err: unknown): string {
 export function App() {
   const [projects, setProjects] = useState<StudioProject[]>(loadInitialProjects);
   const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
-  const [activeChatId, setActiveChatId] = useState<string | null>(() => loadInitialProjects()[0].chats[0]?.id ?? null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => firstChat(loadInitialProjects()[0]).id);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactTab, setArtifactTab] = useState<ArtifactTab>("scenes");
@@ -216,7 +234,9 @@ export function App() {
   const importRef = useRef<HTMLInputElement>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
-  const activeChat = activeProject.chats.find((c) => c.id === activeChatId) ?? activeProject.chats[0];
+  const activeChat = activeProject.chats.find((c) => c.id === activeChatId) ?? firstChat(activeProject);
+  const shownChatId = useRef(activeChat.id);
+  shownChatId.current = activeChat.id;
 
   // Weather only flavours the greeting, and is looked up only once the user has picked a city
   const [weatherCity, setWeatherCity] = useState<WeatherCity | null>(() => {
@@ -502,22 +522,37 @@ export function App() {
   }
 
   function updateActiveChat(updater: (chat: ProjectChat) => ProjectChat) {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === activeProject.id
-          ? {
-              ...p,
-              chats: p.chats.map((c) => (c.id === activeChat.id ? updater(c) : c)),
-            }
-          : p,
-      ),
-    );
+    setProjects((prev) => patchChat(prev, activeChat.id, updater));
   }
+
+  /** Saves projects after a chat was moved, archived or deleted, and opens another chat if the shown one is gone. */
+  function applyChatChange(next: StudioProject[]) {
+    const kept = withOpenChat(next, (p) => blankChat(`chat_${Date.now()}_${p.id}`, p.id));
+    setProjects(kept);
+    const home = kept.find((p) => p.chats.some((c) => c.id === activeChat.id && (!c.archived || activeChat.archived)));
+    if (home?.id === activeProject.id) return;
+    setActiveProjectId(home?.id ?? activeProject.id);
+    setActiveChatId(home ? activeChat.id : firstChat(kept.find((p) => p.id === activeProject.id)!).id);
+    setUndoStack([]);
+    setRedoStack([]);
+  }
+
+  const chatActions: ChatActions = {
+    onPatchChat: (chatId, patch) => setProjects((prev) => patchChat(prev, chatId, (c) => ({ ...c, ...patch }))),
+    onArchiveChat: (chatId, archived) => applyChatChange(patchChat(projects, chatId, (c) => ({ ...c, archived, pinned: false }))),
+    onMoveChat: (chatId, projectId) => applyChatChange(takeChat(projects, chatId, projectId)),
+    onDeleteChat: (chatId) => {
+      const title = projects.flatMap((p) => p.chats).find((c) => c.id === chatId)?.title ?? "";
+      if (!window.confirm(t(`Xoá phiên "${title}"? Không thể hoàn tác.`, `Delete the session "${title}"? This cannot be undone.`))) return;
+      applyChatChange(takeChat(projects, chatId));
+    },
+  };
 
   function handleSelectChat(projectId: string, chatId: string) {
     const targetProject = projects.find((p) => p.id === projectId);
     setActiveProjectId(projectId);
     setActiveChatId(chatId);
+    setProjects((prev) => patchChat(prev, chatId, (c) => (c.unread ? { ...c, unread: false } : c)));
     setUndoStack([]);
     setRedoStack([]);
     if (targetProject && !targetProject.online) {
@@ -532,19 +567,10 @@ export function App() {
   function handleNewChat() {
     const newId = `chat_${Date.now()}`;
     const newChat: ProjectChat = {
-      id: newId,
-      title: t("Phiên dựng phim mới", "New film session"),
-      updatedAt: t("Vừa xong", "Just now"),
+      ...blankChat(newId, activeProject.id),
       videoPath: activeChat.videoPath,
-      youtubeUrl: "",
-      messages: [],
       scenes: activeChat.scenes,
       dialogue: activeChat.dialogue,
-      scriptText: "",
-      tone: "cinematic",
-      language: "vi",
-      targetDurationSec: 90,
-      exportSettings: { ...DEFAULT_EXPORT, outputPath: `${activeProject.id}_${Date.now()}.mp4` },
     };
     setProjects((prev) =>
       prev.map((p) => (p.id === activeProject.id ? { ...p, chats: [newChat, ...p.chats] } : p)),
@@ -599,7 +625,7 @@ export function App() {
     setProjects(remaining);
     if (activeProjectId === projectId) {
       setActiveProjectId(remaining[0].id);
-      setActiveChatId(remaining[0].chats[0]?.id ?? null);
+      setActiveChatId(firstChat(remaining[0]).id);
     }
     import("@tauri-apps/api/core")
       .then(({ invoke }) => invoke("delete_local_project", { id: projectId }))
@@ -741,7 +767,7 @@ export function App() {
     setRedoStack([]);
     updateActiveChat((c) => ({
       ...c,
-      title: data.title ? data.title.slice(0, 38) : c.title,
+      title: data.title && !c.renamed ? data.title.slice(0, 38) : c.title,
       durationMs: data.duration_ms,
       videoPath: data.local_path,
       dialogue: undefined,
@@ -1069,7 +1095,7 @@ export function App() {
     };
     updateActiveChat((c) => ({
       ...c,
-      title: c.messages.length === 0 ? text.slice(0, 34) : c.title,
+      title: c.messages.length === 0 && !c.renamed ? text.slice(0, 34) : c.title,
       messages: [...c.messages, userMsg],
     }));
 
@@ -1146,6 +1172,7 @@ export function App() {
       busyRef.current = false;
       setBusyChatId(null);
       setBusyStep("");
+      if (shownChatId.current !== activeChat.id) updateActiveChat((c) => ({ ...c, unread: true }));
     }
   }
 
@@ -1170,7 +1197,7 @@ export function App() {
       engine={engine}
       onChangePrompt={setPrompt}
       onSend={handleSend}
-      onSelectProject={(p) => { if (p.id !== activeProject.id) handleSelectChat(p.id, p.chats[0].id); }}
+      onSelectProject={(p) => { if (p.id !== activeProject.id) handleSelectChat(p.id, firstChat(p).id); }}
       onPickVideo={pickVideoFile}
       onOpenStudio={openStudio}
       onRefreshEngine={probeEngine}
@@ -1181,7 +1208,13 @@ export function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
       <TitleBar
-        title={activeChat.title}
+        chat={activeChat}
+        projectId={activeProject.id}
+        projects={projects}
+        chatActions={chatActions}
+        busyChatId={busyChatId}
+        engineOnline={engine.online}
+        onRefreshEngine={probeEngine}
         sidebarOpen={sidebarOpen}
         studioOpen={artifactOpen}
         canGoBack={historyTarget(-1) >= 0}
@@ -1227,6 +1260,7 @@ export function App() {
             projects={projects}
             activeProjectId={activeProject.id}
             activeChatId={activeChat.id}
+            chatActions={chatActions}
             busyChatId={busyChatId}
             engine={engine}
             userLabel={userLabel}
@@ -1283,7 +1317,7 @@ export function App() {
               <div className="min-h-0 flex-1 overflow-y-auto px-6">
                 <div className="mx-auto max-w-[720px] space-y-6 py-6">
                   {activeChat.messages.map((m) => (
-                    <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                    <div key={m.id} id={m.id} className={`flex scroll-mt-4 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                       <div
                         className={`max-w-[85%] text-[14.5px] leading-relaxed ${
                           m.role === "user" ? "rounded-2xl bg-hover px-4 py-2.5" : ""

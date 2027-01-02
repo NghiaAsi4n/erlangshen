@@ -5,6 +5,8 @@ import {
   Copy,
   Download,
   FolderPlus,
+  Laptop,
+  List,
   Menu as MenuIcon,
   Minus,
   PanelLeft,
@@ -15,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { t } from "../i18n";
+import type { ProjectChat, StudioProject } from "../types";
+import { ChatMenu, TitleInput, type ChatActions } from "./ChatMenu";
 import { Menu, MenuDivider, MenuItem } from "./Menu";
 
 const IS_TAURI = "__TAURI_INTERNALS__" in window;
@@ -66,7 +70,13 @@ function WindowControls() {
 }
 
 interface TitleBarProps {
-  title: string;
+  chat: ProjectChat;
+  projectId: string;
+  projects: StudioProject[];
+  chatActions: ChatActions;
+  busyChatId: string | null;
+  engineOnline: boolean;
+  onRefreshEngine: () => void;
   sidebarOpen: boolean;
   studioOpen: boolean;
   canGoBack: boolean;
@@ -82,7 +92,13 @@ interface TitleBarProps {
 }
 
 export function TitleBar({
-  title,
+  chat,
+  projectId,
+  projects,
+  chatActions,
+  busyChatId,
+  engineOnline,
+  onRefreshEngine,
   sidebarOpen,
   studioOpen,
   canGoBack,
@@ -96,6 +112,11 @@ export function TitleBar({
   onImport,
   onExport,
 }: TitleBarProps) {
+  /** The chat being renamed, so that switching chats ends it. */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const questions = chat.messages.filter((m) => m.role === "user");
+  const engineLabel = `Local Engine: ${engineOnline ? t("đang chạy", "running") : t("chưa kết nối", "not connected")}`;
+  const shareHint = t("Xuất file .esproj để gửi cho người khác", "Export an .esproj file to send to someone");
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center select-none">
       <div
@@ -124,9 +145,57 @@ export function TitleBar({
         </button>
       </div>
 
-      <span data-tauri-drag-region className="min-w-0 flex-1 truncate px-4 text-[13.5px] text-muted">
-        {title}
-      </span>
+      <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center gap-1 pr-2 pl-4">
+        {renamingId === chat.id ? (
+          <TitleInput
+            key={chat.id}
+            title={chat.title}
+            className="h-7 w-full max-w-[360px] px-2 text-[13.5px]"
+            onDone={(title) => {
+              setRenamingId(null);
+              if (title) chatActions.onPatchChat(chat.id, { title, renamed: true });
+            }}
+          />
+        ) : (
+          <span data-tauri-drag-region title={chat.title} className="min-w-0 truncate text-[13.5px] text-ink">
+            {chat.title}
+          </span>
+        )}
+        <ChatMenu
+          key={`menu-${chat.id}`}
+          chat={chat}
+          projectId={projectId}
+          projects={projects}
+          actions={chatActions}
+          busy={chat.id === busyChatId}
+          onRename={() => setRenamingId(chat.id)}
+        />
+        <button type="button" title={engineLabel} aria-label={engineLabel} onClick={onRefreshEngine} className={`${ICON_BUTTON} relative`}>
+          <Laptop className="h-4 w-4" />
+          <span className={`absolute top-1.5 right-1 h-2 w-2 rounded-full border border-canvas ${engineOnline ? "bg-emerald-600" : "bg-amber-500"}`} />
+        </button>
+      </div>
+
+      <button type="button" title={shareHint} onClick={onExport} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink hover:bg-hover">
+        <Upload className="h-4 w-4" />
+        {t("Chia sẻ", "Share")}
+      </button>
+      {questions.length > 0 && (
+        <Menu label={t("Mục lục phiên", "Session contents")} trigger={<List className="h-4 w-4" />} triggerClassName={ICON_BUTTON} side="bottom" align="right" popoverClassName="w-[300px]">
+          {(close) =>
+            questions.map((m) => (
+              <MenuItem
+                key={m.id}
+                label={m.content}
+                onClick={() => {
+                  close();
+                  document.getElementById(m.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              />
+            ))
+          }
+        </Menu>
+      )}
 
       <button
         type="button"
@@ -134,7 +203,7 @@ export function TitleBar({
         aria-label={t("Ẩn/hiện Studio", "Toggle Studio")}
         aria-pressed={studioOpen}
         onClick={() => onSetStudioOpen(!studioOpen)}
-        className={`${ICON_BUTTON} mx-1.5`}
+        className={`${ICON_BUTTON} mr-1.5`}
       >
         <PanelRight className="h-4 w-4" />
       </button>

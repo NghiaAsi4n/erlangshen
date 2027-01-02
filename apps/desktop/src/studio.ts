@@ -1,6 +1,6 @@
 import type { ExportResolution, PlanEntitlements } from "@erlangshen/contracts";
 import { t } from "./i18n";
-import type { DialogueLine, SceneItem, StudioProject } from "./types";
+import type { DialogueLine, ProjectChat, SceneItem, StudioProject } from "./types";
 
 const MAX_TRANSCRIPT_CHARS = 4000; // the limit ai-gateway-service sets per scene
 
@@ -43,9 +43,12 @@ export function exportRefusal(plan: PlanEntitlements, resolution: ExportResoluti
 export function withUniqueIds(projects: StudioProject[]): StudioProject[] {
   const seen = new Set<string>();
   return projects.map((project, index) => {
-    const id = seen.has(project.id) ? `${project.id}_${index}` : project.id;
-    seen.add(id);
-    return id === project.id ? project : { ...project, id };
+    const unique = (id: string) => {
+      const next = seen.has(id) ? `${id}_${index}` : id;
+      seen.add(next);
+      return next;
+    };
+    return { ...project, id: unique(project.id), chats: project.chats.map((chat) => ({ ...chat, id: unique(chat.id) })) };
   });
 }
 
@@ -101,7 +104,7 @@ export function localizeProject(project: StudioProject): StudioProject {
     name: localName(project.name),
     chats: project.chats.map((chat) => ({
       ...chat,
-      title: localName(chat.title),
+      title: chat.renamed ? chat.title : localName(chat.title),
       scenes: chat.scenes.map((scene) => ({ ...scene, summary: localName(scene.summary) })),
       messages: chat.messages.map((m) =>
         m.artifactCard
@@ -140,4 +143,32 @@ export function voiceLabel(name: string): string {
     });
     return `(${words.join(" · ")})`;
   });
+}
+
+/** The chat to show when a project opens. */
+export function firstChat(project: StudioProject): ProjectChat {
+  return project.chats.find((c) => !c.archived) ?? project.chats[0];
+}
+
+/** Changes one chat, wherever it is. */
+export function patchChat(projects: StudioProject[], chatId: string, update: (chat: ProjectChat) => ProjectChat): StudioProject[] {
+  return projects.map((p) =>
+    p.chats.some((c) => c.id === chatId) ? { ...p, chats: p.chats.map((c) => (c.id === chatId ? update(c) : c)) } : p,
+  );
+}
+
+/** Takes a chat out of its project, and puts it at the top of another one if given. */
+export function takeChat(projects: StudioProject[], chatId: string, toProjectId?: string): StudioProject[] {
+  const chat = projects.flatMap((p) => p.chats).find((c) => c.id === chatId);
+  if (!chat) return projects;
+  return projects.map((p) => {
+    const rest = p.chats.filter((c) => c.id !== chatId);
+    if (p.id === toProjectId) return { ...p, chats: [chat, ...rest] };
+    return rest.length === p.chats.length ? p : { ...p, chats: rest };
+  });
+}
+
+/** Every project keeps a chat to show, so one that lost its last gets a blank one. */
+export function withOpenChat(projects: StudioProject[], blank: (project: StudioProject) => ProjectChat): StudioProject[] {
+  return projects.map((p) => (p.chats.some((c) => !c.archived) ? p : { ...p, chats: [blank(p), ...p.chats] }));
 }

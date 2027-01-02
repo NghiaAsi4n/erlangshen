@@ -2,7 +2,7 @@ import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
-import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, voiceLabel, withUniqueIds } from "./studio";
+import { exportRefusal, isOlderVersion, localizeProject, quotaUsage, readIntent, sceneDialogue, takeChat, voiceLabel, withOpenChat, withUniqueIds } from "./studio";
 import type { StudioProject } from "./types";
 
 describe("studio", () => {
@@ -94,6 +94,25 @@ describe("studio", () => {
     const project = (id: string) => ({ id, name: id, chats: [] }) as unknown as StudioProject;
     const ids = withUniqueIds([project("a"), project("a"), project("b")]).map((p) => p.id);
     expect(ids).toEqual(["a", "a_1", "b"]);
+  });
+
+  it("moves and removes chats without leaving a project empty", () => {
+    const chat = (id: string, archived = false) => ({ id, title: id, updatedAt: "", videoPath: "", messages: [], scenes: [], scriptText: "", archived });
+    const project = (id: string, ...chats: ReturnType<typeof chat>[]) => ({ id, name: id, serverLabel: "", online: true, chats });
+    const ids = (projects: StudioProject[]) => projects.map((p) => p.chats.map((c) => c.id));
+    const fill = (projects: StudioProject[]) => ids(withOpenChat(projects, () => chat("blank")));
+    const start = [project("p1", chat("a")), project("p2", chat("b"), chat("old", true))];
+
+    expect(ids(takeChat(start, "a", "p2"))).toEqual([[], ["a", "b", "old"]]);
+    expect(fill(takeChat(start, "a", "p2"))).toEqual([["blank"], ["a", "b", "old"]]);
+    expect(fill(takeChat(start, "b"))).toEqual([["a"], ["blank", "old"]]); // an archived chat is not one to open
+    expect(fill(start)).toEqual(ids(start));
+  });
+
+  it("keeps a title the user typed when the language changes", () => {
+    const chat = { id: "c", title: "Phiên dựng phim mới", renamed: true, updatedAt: "", videoPath: "", messages: [], scenes: [], scriptText: "" };
+    setLang("en");
+    expect(localizeProject({ id: "p", name: "", serverLabel: "", online: true, chats: [chat] }).chats[0].title).toBe("Phiên dựng phim mới");
   });
 
   it("compares versions by number", () => {

@@ -35,6 +35,11 @@ export interface ExportSettings {
 export interface ProjectChat {
   id: string;
   title: string;
+  /** The user chose the title, so the app must not replace it. */
+  renamed?: boolean;
+  pinned?: boolean;
+  unread?: boolean;
+  archived?: boolean;
   updatedAt: string;
   videoPath: string;
   youtubeUrl?: string;

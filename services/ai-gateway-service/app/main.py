@@ -404,23 +404,32 @@ def _vbee(text: str, voice_id: str, speed: float) -> bytes:
     return audio.content
 
 
+EDGE_TTS_SILENCE_SEC = 8  # it normally sends the first sound within a second
+
+
 def _edge_tts(text: str, voice_id: str, speed: float) -> bytes:
     import edge_tts
 
     async def synthesize() -> bytes:
         speech = edge_tts.Communicate(text=text, voice=voice_id, rate=f"{round((speed - 1.0) * 100):+d}%")
-        return b"".join([chunk["data"] async for chunk in speech.stream() if chunk["type"] == "audio"])
+        audio = b""
+        async with asyncio.timeout(EDGE_TTS_SILENCE_SEC) as limit:
+            async for chunk in speech.stream():
+                limit.reschedule(asyncio.get_running_loop().time() + EDGE_TTS_SILENCE_SEC)
+                if chunk["type"] == "audio":
+                    audio += chunk["data"]
+        return audio
 
-    # The free service sometimes drops every connection for a few seconds, before or during the audio
+    # The free service sometimes drops connections or leaves them hanging, before or during the audio.
+    # A new connection usually works at once; now and then it takes a minute
     reason = "no audio"
-    for pause in (1, 2, 4, 8, 0):
+    for pause in (1, 2, 4, 8, 8, 8, 0):
         try:
-            if audio := asyncio.run(asyncio.wait_for(synthesize(), timeout=90)):
+            if audio := asyncio.run(synthesize()):
                 return audio
-        except TimeoutError:
-            raise ProviderError("Edge-TTS: timeout") from None
         except Exception as exc:
             reason = type(exc).__name__
+        log.info("Edge-TTS attempt failed: %s", reason)
         time.sleep(pause)
     raise ProviderError(f"Edge-TTS: {reason}")
 

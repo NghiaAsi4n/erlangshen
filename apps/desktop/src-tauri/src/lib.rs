@@ -3,6 +3,8 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::WebviewWindow;
 
 fn app_data_dir() -> PathBuf {
     let base = env::var("APPDATA")
@@ -67,97 +69,53 @@ fn open_external_url(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Runs a dialog script without a console window. Without UTF-8 output, Vietnamese file names arrive garbled.
-#[cfg(target_os = "windows")]
-fn run_dialog(script: &str) -> Result<Option<String>, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n{script}");
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-STA", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| e.to_string())?;
-    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Ok(if path.is_empty() { None } else { Some(path) })
-}
+static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
-#[cfg(not(target_os = "windows"))]
-fn run_dialog(mut dialog: Command) -> Result<Option<String>, String> {
-    let out = dialog.output().map_err(|e| e.to_string())?;
-    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Ok(if !out.status.success() || path.is_empty() { None } else { Some(path) })
-}
+/// Held while a file dialog is open, so a second click cannot stack another one on top of it.
+struct DialogTurn;
 
-/// `extensions` are fixed in this file, never user input.
-fn pick_file(title: &str, extensions: &[&str]) -> Result<Option<String>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let filter = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-        run_dialog(&format!(
-            r#"
-Add-Type -AssemblyName System.Windows.Forms
-$d = New-Object System.Windows.Forms.OpenFileDialog
-$d.Title = '{title}'
-$d.Filter = '{title} ({filter})|{filter}|All Files (*.*)|*.*'
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}
-"#
-        ))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let types = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", ");
-        let mut dialog = Command::new("osascript");
-        dialog.args(["-e", &format!("POSIX path of (choose file with prompt \"{title}\" of type {{{types}}})")]);
-        run_dialog(dialog)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let filter = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(" ");
-        let mut dialog = Command::new("zenity");
-        dialog.args(["--file-selection", &format!("--title={title}"), &format!("--file-filter={filter}")]);
-        run_dialog(dialog)
+impl DialogTurn {
+    fn take() -> Option<Self> {
+        (!DIALOG_OPEN.swap(true, Ordering::SeqCst)).then_some(Self)
     }
 }
 
-// Async, so an open dialog does not freeze the window
-#[tauri::command(async)]
-fn pick_video_file() -> Result<Option<String>, String> {
-    pick_file("Select Source Video", &["mp4", "mov", "mkv", "avi", "webm"])
+impl Drop for DialogTurn {
+    fn drop(&mut self) {
+        DIALOG_OPEN.store(false, Ordering::SeqCst);
+    }
 }
 
-#[tauri::command(async)]
-fn pick_subtitle_file() -> Result<Option<String>, String> {
-    pick_file("Select Subtitles", &["srt", "vtt"])
+fn path_text(file: rfd::FileHandle) -> String {
+    file.path().to_string_lossy().into_owned()
 }
 
-#[tauri::command(async)]
-fn pick_save_path(default_name: String) -> Result<Option<String>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        // PowerShell also accepts typographic quotes as string delimiters, so allowlist instead
-        let safe_name: String = default_name
-            .chars()
-            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-' | '(' | ')'))
-            .collect();
-        let script = format!(
-            r#"
-Add-Type -AssemblyName System.Windows.Forms
-$d = New-Object System.Windows.Forms.SaveFileDialog
-$d.Title = 'Export MP4 Output'
-$d.FileName = '{}'
-$d.Filter = 'MP4 Video (*.mp4)|*.mp4'
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}
-"#,
-            safe_name
-        );
-        run_dialog(&script)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = default_name;
-        Err("Type the output path instead; this system has no save dialog yet".to_string())
-    }
+/// The dialog belongs to the app window: it stays in front of it and blocks it until it closes.
+async fn pick_file(window: WebviewWindow, title: &str, kind: &str, extensions: &[&str]) -> Option<String> {
+    let _turn = DialogTurn::take()?;
+    let dialog = rfd::AsyncFileDialog::new().set_parent(&window).set_title(title).add_filter(kind, extensions);
+    dialog.pick_file().await.map(path_text)
+}
+
+#[tauri::command]
+async fn pick_video_file(window: WebviewWindow) -> Option<String> {
+    pick_file(window, "Chọn video nguồn", "Video", &["mp4", "mov", "mkv", "avi", "webm"]).await
+}
+
+#[tauri::command]
+async fn pick_subtitle_file(window: WebviewWindow) -> Option<String> {
+    pick_file(window, "Chọn phụ đề", "Phụ đề", &["srt", "vtt"]).await
+}
+
+#[tauri::command]
+async fn pick_save_path(window: WebviewWindow, default_name: String) -> Option<String> {
+    let _turn = DialogTurn::take()?;
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title("Chọn nơi lưu video")
+        .set_file_name(default_name)
+        .add_filter("Video MP4", &["mp4"]);
+    dialog.save_file().await.map(path_text)
 }
 
 #[tauri::command]
@@ -236,4 +194,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Erlang Shen Desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DialogTurn;
+
+    #[test]
+    fn only_one_file_dialog_opens_at_a_time() {
+        let first = DialogTurn::take();
+        assert!(first.is_some());
+        assert!(DialogTurn::take().is_none());
+        drop(first);
+        assert!(DialogTurn::take().is_some());
+    }
 }

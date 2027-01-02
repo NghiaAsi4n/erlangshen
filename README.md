@@ -260,14 +260,14 @@ npm run test --workspace=@erlangshen/desktop
 
 The Node suites run their SQL on an embedded PostgreSQL, so they need no database. The local engine cuts and mixes real test films; those tests are skipped when FFmpeg is missing.
 
-Run production builds and Rust typecheck:
+Run production builds and the Rust tests:
 
 ```bash
 npm run build:contracts
 npm run build:services
 npm run build:desktop
 npm run build:web
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
 Run the live end-to-end integration suite (spawns all 5 microservices + local engine and verifies gateway health, sign-in, plan upgrade, desktop pairing, HWID registration, plan and quota checks, admin overview and switches):

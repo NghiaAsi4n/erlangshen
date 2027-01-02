@@ -455,9 +455,9 @@ def _edge_tts(text: str, voice_id: str, speed: float) -> bytes:
         speech = edge_tts.Communicate(text=text, voice=voice_id, rate=f"{round((speed - 1.0) * 100):+d}%")
         return b"".join([chunk["data"] async for chunk in speech.stream() if chunk["type"] == "audio"])
 
-    # The free service sometimes drops a connection before or during the audio
+    # The free service sometimes drops every connection for a few seconds, before or during the audio
     reason = "no audio"
-    for attempt in range(3):
+    for pause in (1, 2, 4, 8, 0):
         try:
             if audio := asyncio.run(asyncio.wait_for(synthesize(), timeout=90)):
                 return audio
@@ -465,7 +465,7 @@ def _edge_tts(text: str, voice_id: str, speed: float) -> bytes:
             raise ProviderError("Edge-TTS: timeout") from None
         except Exception as exc:
             reason = type(exc).__name__
-        time.sleep(attempt)
+        time.sleep(pause)
     raise ProviderError(f"Edge-TTS: {reason}")
 
 

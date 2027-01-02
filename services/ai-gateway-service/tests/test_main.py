@@ -301,14 +301,30 @@ def test_dropped_voice_connection_is_retried(monkeypatch):
             yield {"type": "audio", "data": b"+rest"}
 
     monkeypatch.setattr(edge_tts, "Communicate", Communicate)
-    monkeypatch.setattr(main.time, "sleep", lambda s: None)
-    succeeds_at = 3
+    pauses = []
+    monkeypatch.setattr(main.time, "sleep", pauses.append)
+    succeeds_at = 5
     assert main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0) == b"half+rest"
+    assert sum(pauses) >= 15  # long enough to outlast a short outage
     calls.clear()
     succeeds_at = 99
     with pytest.raises(main.ProviderError):
         main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0)
-    assert len(calls) == 3
+    assert len(calls) == 5
+
+
+def test_voice_stops_at_the_first_scene_that_fails(monkeypatch, ledger):
+    asked = []
+
+    def fail(text, voice, speed):
+        asked.append(text)
+        main.time.sleep(0.02)
+        raise main.ProviderError("down")
+
+    monkeypatch.setattr(main, "_edge_tts", fail)
+    res = client.post("/ai/voice/synthesize", json={"parts": [f"cảnh {i}" for i in range(200)]}, headers=TRUSTED)
+    assert res.status_code == 502 and sum(ledger) == 0
+    assert len(asked) < 100  # the scenes still waiting are not tried, one after another, for minutes
 
 
 @pytest.mark.parametrize(

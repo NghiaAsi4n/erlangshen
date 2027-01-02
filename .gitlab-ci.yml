@@ -22,7 +22,8 @@ default:
       files: [package-lock.json]
     paths: [.npm/]
   before_script:
-    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    # A second try, because installing esbuild now and then fails with ETXTBSY in a container
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund || npm ci --cache .npm --prefer-offline --no-audit --no-fund
     - npm run build:contracts
 
 Node services:
@@ -166,7 +167,8 @@ End-to-end:
     - curl -fsSL "$PWSH_TARBALL" -o /tmp/pwsh.tar.gz && echo "$PWSH_SHA256  /tmp/pwsh.tar.gz" | sha256sum -c -
     - tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
     - mkdir /opt/pwsh && tar -xzf /tmp/pwsh.tar.gz -C /opt/pwsh && chmod +x /opt/pwsh/pwsh
-    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    # A second try, because installing esbuild now and then fails with ETXTBSY in a container
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund || npm ci --cache .npm --prefer-offline --no-audit --no-fund
     - npm run build:contracts
     - npm run build:services
     - pip install -q -r services/ai-gateway-service/requirements.txt -r apps/local-engine/requirements.txt

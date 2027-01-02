@@ -126,7 +126,7 @@ class ScriptLine(BaseModel):
 class ScriptGenerateResponse(BaseModel):
     model: str
     mode: Literal["live", "offline-mock"]
-    provider: Literal["gemini", "openai", "offline-mock"]
+    provider: Literal["gemini", "deepseek", "openai", "offline-mock"]
     title: str
     lines: list[ScriptLine]
     full_script: str
@@ -241,6 +241,28 @@ def _call_gemini(prompt: str, model: str, effort: str) -> str:
         raise ProviderError("empty response") from exc
 
 
+# DeepSeek's own scale has no medium
+DEEPSEEK_EFFORTS = {"low": "low", "medium": "high", "high": "max"}
+DEEPSEEK_MODELS = ["deepseek-flash", "deepseek-v4-pro"]
+
+
+def _call_deepseek(prompt: str, model: str, effort: str) -> str:
+    data = _provider_post(
+        "https://api.deepseek.com/chat/completions",
+        headers={"Authorization": f"Bearer {os.environ['DEEPSEEK_API_KEY'].strip()}"},
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "reasoning_effort": DEEPSEEK_EFFORTS[effort],
+        },
+        timeout=120.0,
+    )
+    try:
+        return data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ProviderError("empty response") from exc
+
+
 def _call_openai(prompt: str, model: str, effort: str) -> str:
     data = _provider_post(
         "https://api.openai.com/v1/chat/completions",
@@ -263,13 +285,15 @@ def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     providers = []
     if _configured("GEMINI_API_KEY"):
         providers.append(("gemini", os.getenv("GEMINI_MODEL") or "gemini-3.8-flash", _call_gemini))
+    if _configured("DEEPSEEK_API_KEY"):
+        providers.append(("deepseek", os.getenv("DEEPSEEK_MODEL") or "deepseek-flash", _call_deepseek))
     if _configured("OPENAI_API_KEY"):
         providers.append(("openai", os.getenv("OPENAI_MODEL") or "gpt-4o-mini", _call_openai))
     return providers
 
 
 # Further models the user can pick, next to the preferred one of the provider
-OTHER_MODELS = {"gemini": GEMINI_MODELS}
+OTHER_MODELS = {"gemini": GEMINI_MODELS, "deepseek": DEEPSEEK_MODELS}
 
 
 def _model_choices() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
@@ -392,6 +416,7 @@ def health():
         "status": "ok",
         "providers_configured": {
             "gemini": _configured("GEMINI_API_KEY"),
+            "deepseek": _configured("DEEPSEEK_API_KEY"),
             "openai": _configured("OPENAI_API_KEY"),
             "vbee": _vbee_configured(),
             "edge_tts": _has_module("edge_tts"),
@@ -408,7 +433,7 @@ def list_presets():
 @app.get("/ai/models")
 def list_models():
     return {"items": [
-        {"id": model, "provider": provider, "efforts": EFFORTS if model in GEMINI_MODELS else []}
+        {"id": model, "provider": provider, "efforts": EFFORTS if model in OTHER_MODELS.get(provider, []) else []}
         for provider, model, _ in _model_choices()
     ]}
 
@@ -425,7 +450,7 @@ def generate_script(
         if not providers:
             raise HTTPException(status_code=409, detail="This AI model is not available. Choose another one.")
     if not providers and not IS_DEV:
-        raise HTTPException(status_code=503, detail="No AI provider is configured. Set GEMINI_API_KEY or OPENAI_API_KEY.")
+        raise HTTPException(status_code=503, detail="No AI provider is configured. Set GEMINI_API_KEY, DEEPSEEK_API_KEY or OPENAI_API_KEY.")
     preset = next((p for p in NARRATIVE_PRESETS if p["id"] == req.preset_id), None)
     tone = preset["tone"] if preset else req.tone
     prompt = _script_prompt(req, tone, preset["prompt_template"] if preset else "")

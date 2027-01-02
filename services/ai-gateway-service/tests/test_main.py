@@ -140,6 +140,24 @@ def test_effort_reaches_only_models_that_take_it(monkeypatch, ledger):
     assert levels == [None, {"thinkingLevel": "HIGH"}]
 
 
+def test_deepseek_writes_when_gemini_fails_and_can_be_picked(monkeypatch, ledger):
+    sent = []
+
+    def post(url, **kw):
+        if "api.deepseek.com" not in url:
+            return httpx.Response(503)
+        sent.append((kw["headers"]["Authorization"], kw["json"]["model"], kw["json"]["reasoning_effort"]))
+        return openai('[{"scene": 1, "narration": "Mở"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
+    monkeypatch.setattr(main.httpx, "post", post)
+    for choice in ({}, {"model": "deepseek-v4-pro", "effort": "high"}):
+        body = client.post("/ai/script/generate", json={**SCRIPT, **choice}, headers=TRUSTED).json()
+        assert (body["provider"], body["full_script"]) == ("deepseek", "Mở")
+    assert sent == [("Bearer deepseek-key", "deepseek-flash", "high"), ("Bearer deepseek-key", "deepseek-v4-pro", "max")]
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")

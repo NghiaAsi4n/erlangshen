@@ -132,8 +132,8 @@ Key environment variables:
 | `VIETQR_ACCOUNT_NO`, `VIETQR_BANK_BIN`, `VIETQR_BANK_NAME`, `VIETQR_ACCOUNT_NAME` | Bank account shown at checkout. Outside development, checkout answers 503 while the account number is empty. |
 | `GATEWAY_PORT` / `POSTGRES_PORT` | Host ports used by Compose (default `8080` / `15432`). |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
-| `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). Outside development, script generation answers 503 without one. A failed request is refunded. |
-| `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `gpt-4o-mini`). |
+| `GEMINI_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). Outside development, script generation answers 503 without one. A failed request is refunded. |
+| `GEMINI_MODEL` / `DEEPSEEK_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `deepseek-flash`, `gpt-4o-mini`). |
 | `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials (paid). Without both, Vbee voices are hidden in the desktop app and marked "coming soon" on the pricing page. Edge-TTS voices need no key. |
 | `WHISPER_MODEL` | Speech recognition model of the local engine (default `small`, about 500 MB, downloaded on first use). `base` is faster, `medium` more accurate. |
 
@@ -152,7 +152,7 @@ The desktop app runs these steps; the first three happen on the user's computer 
 1. FFmpeg cuts the film into scenes.
 2. The local engine writes down the dialogue with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or reads an `.srt` / `.vtt` file.
 3. The desktop app matches each line of dialogue to its scene.
-4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Gemini or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
+4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Gemini, DeepSeek or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
 5. The timeline keeps the chosen scenes, and the export mixes the voiceover over them.
 
 The model does not see the picture. For a film with little dialogue, write a short note on each scene.
@@ -310,7 +310,7 @@ The script registers the runner for this project only, turns off GitLab's shared
 1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and the four database passwords, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
 2. Set `NODE_ENV=production` so the public dev accounts are refused, and set `GOOGLE_CLIENT_ID` with the public web address as an authorized origin.
 3. Terminate TLS (HTTPS) at your edge proxy / load balancer (Cloudflare, Nginx, or Caddy) in front of `api-gateway` (`:8080`) and `web` (`:3000`).
-4. Configure `GEMINI_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
+4. Configure `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
 5. Sign Tauri v2 desktop release binaries with a minisign keypair and publish artifacts + SHA-256 checksums via `/api/v1/admin/releases`.
 
 ### Seeded Development Accounts

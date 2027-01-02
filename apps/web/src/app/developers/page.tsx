@@ -9,7 +9,7 @@ const ENDPOINTS = [
   { method: "GET", path: "/api/v1/auth/entitlements", service: "license-service", desc: "Fetch plan features, quota & seat limits" },
   { method: "POST", path: "/api/v1/auth/checkout/orders", service: "license-service", desc: "Create VietQR payment order (ES* transfer code)" },
   { method: "POST", path: "/api/v1/auth/checkout/orders/:id/confirm", service: "license-service", desc: "Confirm order (sandbox dev / admin / internal secret)" },
-  { method: "POST", path: "/api/v1/ai/script/generate", service: "ai-gateway-service", desc: "Generate narration script (Gemini / OpenAI)" },
+  { method: "POST", path: "/api/v1/ai/script/generate", service: "ai-gateway-service", desc: "Generate narration script (Gemini / DeepSeek / OpenAI)" },
   { method: "POST", path: "/api/v1/ai/voice/synthesize", service: "ai-gateway-service", desc: "Synthesize speech (Vbee / Edge-TTS)" },
   { method: "GET", path: "/api/v1/ai/presets", service: "ai-gateway-service", desc: "List curated narrative & pacing presets" },
   { method: "GET", path: "/api/v1/public/roadmap", service: "catalog-service", desc: "Fetch public roadmap items and votes" },
@@ -38,7 +38,7 @@ export default function DevelopersPage() {
       <section className="mt-12 grid gap-4 md:grid-cols-4">
         {[
           { k: "Control Plane", v: "Node.js · Hono · TS", sub: ":8080–8083 · JWT + HWID" },
-          { k: "AI Gateway", v: "Python · FastAPI", sub: ":8084 · Gemini / OpenAI / Vbee / Edge-TTS" },
+          { k: "AI Gateway", v: "Python · FastAPI", sub: ":8084 · Gemini / DeepSeek / OpenAI / Vbee / Edge-TTS" },
           { k: "Local Engine", v: "Python · FFmpeg · yt-dlp", sub: "127.0.0.1:18920 · SSE Export" },
           { k: "Desktop Shell", v: "Tauri v2 (Rust + React)", sub: "Native dialogs + .esproj persistence" },
         ].map((item) => (

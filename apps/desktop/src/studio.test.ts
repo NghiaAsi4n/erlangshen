@@ -43,7 +43,7 @@ describe("studio", () => {
   });
 
   it("writes model ids the way people do", () => {
-    expect(["gemini-3.5-flash-lite", "gpt-4o-mini"].map(modelLabel)).toEqual(["Gemini 3.5 Flash Lite", "GPT 4o Mini"]);
+    expect(["gemini-3.5-flash-lite", "gpt-4o-mini", "deepseek-v4-pro"].map(modelLabel)).toEqual(["Gemini 3.5 Flash Lite", "GPT 4o Mini", "DeepSeek V4 Pro"]);
   });
 
   it("falls back to the default greeting mark when the saved one is unknown", () => {

@@ -208,6 +208,6 @@ export function timeAgo(time: number, now: number): string {
 export function modelLabel(id: string): string {
   return id
     .split("-")
-    .map((part) => (part === "gpt" ? "GPT" : part.charAt(0).toUpperCase() + part.slice(1)))
+    .map((part) => (part === "gpt" ? "GPT" : part === "deepseek" ? "DeepSeek" : part.charAt(0).toUpperCase() + part.slice(1)))
     .join(" ");
 }

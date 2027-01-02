@@ -67,3 +67,77 @@ export function quotaUsage({ remaining, limit }: Quota, now: Date): { percent: n
   const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   return { percent, resets: t(`1/${next.getMonth() + 1}`, next.toLocaleDateString("en-US", { month: "short", day: "numeric" })) };
 }
+
+/** Names the app or the AI gateway gives, as opposed to names the user chose. */
+const DEFAULT_NAMES: Array<[vi: string, en: string]> = [
+  ["Dự án đầu tiên", "First project"],
+  ["Dự án đã nhập", "Imported .esproj"],
+  ["Phiên dựng phim mới", "New film session"],
+  ["Phiên khởi tạo mới", "New session"],
+  ["Timeline đã nhập", "Imported timeline"],
+  ["Cảnh mới", "New scene"],
+  ["Tách cảnh", "Scenes"],
+  ["Lời thoại", "Dialogue"],
+  ["Giọng đọc", "Voiceover"],
+  ["Kịch bản phim", "Film script"],
+  ["Tóm tắt phim noir", "Noir Suspense Recap"],
+  ["Tiểu luận điện ảnh", "Cinematic Essay"],
+  ["Phim tài liệu điều tra", "Investigative Documentary"],
+  ["Video ngắn giữ chân người xem", "High-Retention Short"],
+];
+
+/** A default name in the interface language. Any other name comes back unchanged. */
+export function localName(name: string): string {
+  const pair = DEFAULT_NAMES.find((names) => names.includes(name));
+  if (pair) return t(...pair);
+  const number = /^(?:Studio Project|Project|Dự án) (\d+)$/.exec(name)?.[1];
+  return number ? t(`Dự án ${number}`, `Project ${number}`) : name;
+}
+
+/** Saved projects keep their text, so it has to follow when the interface language changes. */
+export function localizeProject(project: StudioProject): StudioProject {
+  return {
+    ...project,
+    name: localName(project.name),
+    chats: project.chats.map((chat) => ({
+      ...chat,
+      title: localName(chat.title),
+      scenes: chat.scenes.map((scene) => ({ ...scene, summary: localName(scene.summary) })),
+      messages: chat.messages.map((m) =>
+        m.artifactCard
+          ? {
+              ...m,
+              artifactCard: {
+                ...m.artifactCard,
+                title: localName(m.artifactCard.title),
+                subtitle: m.artifactCard.subtitle
+                  .replace(/^(\d+) (?:cảnh|scenes)/, (_, n) => t(`${n} cảnh`, `${n} scenes`))
+                  .replace(/^(\d+) (?:câu|lines)/, (_, n) => t(`${n} câu`, `${n} lines`)),
+              },
+            }
+          : m,
+      ),
+    })),
+  };
+}
+
+const VOICE_WORDS: Array<[vi: string, en: string]> = [
+  ["Tiếng Việt", "Vietnamese"],
+  ["Hà Nội", "Hanoi"],
+  ["Sài Gòn", "Saigon"],
+  ["Nam", "Male"],
+  ["Nữ", "Female"],
+  ["Kể chuyện", "Storytelling"],
+  ["Tiếng Anh · Điện ảnh", "Cinematic EN"],
+];
+
+/** "Edge-TTS — Nam Minh (Tiếng Việt · Nam)": only the part in brackets is a description. */
+export function voiceLabel(name: string): string {
+  return name.replace(/\((.+)\)$/, (_, about: string) => {
+    const words = (VOICE_WORDS.some((pair) => pair.includes(about)) ? [about] : about.split(" · ")).map((word) => {
+      const pair = VOICE_WORDS.find((names) => names.includes(word));
+      return pair ? t(...pair) : word;
+    });
+    return `(${words.join(" · ")})`;
+  });
+}

@@ -11,8 +11,8 @@ import { Sidebar } from "./components/Sidebar";
 import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
-import { getLang, locale, setLang, t } from "./i18n";
-import { exportRefusal, isOlderVersion, readIntent, sceneDialogue, withUniqueIds, type Quota } from "./studio";
+import { getLang, locale, retranslate, setLang, t } from "./i18n";
+import { exportRefusal, isOlderVersion, localizeProject, readIntent, sceneDialogue, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
 import type {
   ArtifactTab,
@@ -129,7 +129,7 @@ function loadInitialProjects(): StudioProject[] {
     const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
     if (!raw) return INITIAL_PROJECTS;
     const parsed = JSON.parse(raw) as StudioProject[];
-    return Array.isArray(parsed) && parsed.length > 0 ? withUniqueIds(parsed) : INITIAL_PROJECTS;
+    return Array.isArray(parsed) && parsed.length > 0 ? withUniqueIds(parsed).map(localizeProject) : INITIAL_PROJECTS;
   } catch {
     return INITIAL_PROJECTS;
   }
@@ -398,6 +398,11 @@ export function App() {
   function changeLang(next: LangCode) {
     setLang(next);
     setLangState(next);
+    setProjects((prev) => prev.map(localizeProject));
+    for (const setText of [setAuthStatus, setOfflineBanner, setVoiceStatus, setExportStatus]) {
+      setText((text) => text && retranslate(text));
+    }
+    setBusyStep(retranslate);
   }
 
   async function checkSystem() {
@@ -554,7 +559,7 @@ export function App() {
     const cid = `chat_${Date.now().toString(36)}`;
     const created: StudioProject = {
       id: pid,
-      name: `Studio Project ${projects.length + 1}`,
+      name: t(`Dự án ${projects.length + 1}`, `Project ${projects.length + 1}`),
       serverLabel: "Local Workstation",
       online: true,
       chats: [
@@ -634,13 +639,13 @@ export function App() {
       const cid = `chat_imp_${Date.now().toString(36)}`;
       const imported: StudioProject = {
         id: pid,
-        name: m.title || "Imported .esproj",
+        name: m.title || t("Dự án đã nhập", "Imported .esproj"),
         serverLabel: "Local Workstation",
         online: true,
         chats: [
           {
             id: cid,
-            title: "Imported timeline",
+            title: t("Timeline đã nhập", "Imported timeline"),
             updatedAt: t("Vừa nhập", "Just imported"),
             videoPath: m.video_path ?? "",
             youtubeUrl: m.youtube_url ?? "",
@@ -798,7 +803,7 @@ export function App() {
           setUserLabel(label);
           if (st.user?.email) rememberEmail(st.user.email);
           // The free plan has no workstation licence, but its AI features still work
-          setAuthStatus(plan.maxWorkstations === 0 ? t("Đã đăng nhập · gói Free", "Signed in · Free plan") : (refusal ?? "Licensed · Active"));
+          setAuthStatus(plan.maxWorkstations === 0 ? t("Đã đăng nhập · gói Free", "Signed in · Free plan") : (refusal ?? t("Đã kích hoạt máy này", "This computer is activated")));
           return;
         }
         if (st.status === "denied" || st.status === "expired") {
@@ -1011,7 +1016,7 @@ export function App() {
       setExportProgress(j.progress_pct);
       setExportStatus(t(`Đang render (${j.encoder})... ${j.progress_pct}%`, `Rendering (${j.encoder})... ${j.progress_pct}%`));
     });
-    if (job.status === "failed") throw new Error(`${t("Lỗi FFmpeg", "FFmpeg error")}: ${job.error ?? t("không rõ", "unknown")}`);
+    if (job.status === "failed") throw new Error(t(`Lỗi FFmpeg: ${job.error ?? "không rõ"}`, `FFmpeg error: ${job.error ?? "unknown"}`));
     setExportProgress(100);
     setExportStatus(t(`Hoàn tất (${job.encoder}): ${job.output_path}`, `Done (${job.encoder}): ${job.output_path}`));
   }

@@ -94,7 +94,14 @@ export function Composer({
 
   return (
     <div className="w-full">
-      <div className="rounded-[20px] border border-edge bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow] duration-200 hover:border-[color-mix(in_srgb,var(--color-edge),var(--color-ink)_8%)] hover:shadow-[0_2px_18px_rgba(0,0,0,0.09)] focus-within:border-[color-mix(in_srgb,var(--color-edge),var(--color-ink)_12%)] focus-within:shadow-[0_2px_18px_rgba(0,0,0,0.08)]">
+      {/* A click on an empty part of the box puts the cursor in the text field, which is what lights the box up */}
+      <div
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target === e.currentTarget || target.dataset.blank !== undefined) e.currentTarget.querySelector("textarea")?.focus();
+        }}
+        className="cursor-text rounded-[20px] border border-edge bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow] duration-200 focus-within:border-[color-mix(in_srgb,var(--color-edge),var(--color-ink)_8%)] focus-within:shadow-[0_2px_18px_rgba(0,0,0,0.09)]"
+      >
         <textarea
           rows={2}
           value={prompt}
@@ -110,7 +117,7 @@ export function Composer({
           placeholder={placeholder}
           className="field-sizing-content max-h-56 min-h-[3.25rem] w-full resize-none bg-transparent px-1.5 text-[16px] leading-relaxed text-ink placeholder-faint outline-none"
         />
-        <div className="mt-2.5 flex items-center gap-1">
+        <div data-blank className="mt-2.5 flex items-center gap-1">
           <Menu
             label={t("Đính kèm và lệnh nhanh", "Attachments and quick commands")}
             trigger={<Plus className="h-5 w-5" />}
@@ -159,7 +166,7 @@ export function Composer({
               {chat.videoPath.split(/[\\/]/).pop()}
             </button>
           )}
-          <span className="flex-1" />
+          <span data-blank className="h-8 flex-1" />
           <button
             type="button"
             data-tip={t("Giọng đọc", "Voiceover")}

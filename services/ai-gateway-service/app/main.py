@@ -339,12 +339,12 @@ def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     providers = []
     if _configured("GEMINI_API_KEY"):
         providers.append(("gemini", os.getenv("GEMINI_MODEL") or "gemini-3.8-flash", _call_gemini))
-    if relay := _relay_models():
-        providers.append(("relay", relay[0], _call_relay))
     if _configured("DEEPSEEK_API_KEY"):
         providers.append(("deepseek", os.getenv("DEEPSEEK_MODEL") or "deepseek-flash", _call_deepseek))
     if _configured("OPENAI_API_KEY"):
         providers.append(("openai", os.getenv("OPENAI_MODEL") or "gpt-4o-mini", _call_openai))
+    if relay := _relay_models():
+        providers.append(("relay", relay[0], _call_relay))
     return providers
 
 
@@ -517,7 +517,10 @@ def generate_script(
     req: ScriptGenerateRequest,
     user_id: str = Depends(require_user),
 ):
-    providers = _llm_providers()
+    configured = _llm_providers()
+    # A relay can cost dollars per script, so nobody falls through to it: it is used when the user picks it,
+    # or when it is all there is
+    providers = [choice for choice in configured if choice[0] != "relay"] or configured
     if req.model:
         # The user's choice is not swapped for another model behind their back
         providers = [choice for choice in _model_choices() if choice[1] == req.model][:1]

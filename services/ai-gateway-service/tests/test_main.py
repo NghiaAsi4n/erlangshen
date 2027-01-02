@@ -177,7 +177,7 @@ def test_next_gemini_key_is_used_only_when_one_is_refused(monkeypatch, ledger, c
     assert "old" not in caplog.text
 
 
-def test_relay_takes_over_from_gemini_with_its_own_key(monkeypatch, ledger):
+def test_relay_runs_only_when_it_is_picked_or_alone(monkeypatch, ledger):
     sent = []
 
     def post(url, **kw):
@@ -196,10 +196,18 @@ def test_relay_takes_over_from_gemini_with_its_own_key(monkeypatch, ledger):
     monkeypatch.setenv("RELAY_BASE_URL", "https://relay.test/v1/")
     relay = [m for m in client.get("/ai/models").json()["items"] if m["provider"] == "relay"]
     assert relay == [{"id": "cheap", "provider": "relay", "efforts": []}, {"id": "strong", "provider": "relay", "efforts": []}]
-    for choice in ({}, {"model": "strong"}):
-        assert client.post("/ai/script/generate", json={**SCRIPT, **choice}, headers=TRUSTED).json()["provider"] == "relay"
+    assert client.get("/ai/models").json()["items"][0]["provider"] == "gemini"
+
+    # Gemini fails: that is an error, not a reason to spend the balance of the relay
+    assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == 502
+    assert sent == [] and sum(ledger) == 0
+
+    picked = client.post("/ai/script/generate", json={**SCRIPT, "model": "strong"}, headers=TRUSTED).json()
+    monkeypatch.delenv("GEMINI_API_KEY")
+    alone = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
+    assert picked["provider"] == alone["provider"] == "relay"
     url = "https://relay.test/v1/chat/completions"
-    assert sent == [(url, "Bearer relay-key", "cheap"), (url, "Bearer relay-key", "strong")]
+    assert sent == [(url, "Bearer relay-key", "strong"), (url, "Bearer relay-key", "cheap")]
 
 
 def test_short_film_uses_every_scene():

@@ -123,6 +123,23 @@ def test_the_user_can_pick_any_listed_model_and_gets_no_other(monkeypatch, ledge
     assert [u.split("/")[-1] for u in urls] == ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"]
 
 
+def test_effort_reaches_only_models_that_take_it(monkeypatch, ledger):
+    levels = []
+
+    def post(url, **kw):
+        levels.append(kw["json"]["generationConfig"].get("thinkingConfig"))
+        return gemini('[{"scene": 1, "narration": "Mở"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-old")
+    monkeypatch.setattr(main.httpx, "post", post)
+    assert [m["efforts"] for m in client.get("/ai/models").json()["items"]] == [[], main.EFFORTS, main.EFFORTS]
+    for model, effort, status in [("gemini-old", "high", 200), ("gemini-3.8-flash", "high", 200), ("gemini-3.8-flash", "max", 422)]:
+        res = client.post("/ai/script/generate", json={**SCRIPT, "model": model, "effort": effort}, headers=TRUSTED)
+        assert res.status_code == status
+    assert levels == [None, {"thinkingLevel": "HIGH"}]
+
+
 def test_short_film_uses_every_scene():
     req = main.ScriptGenerateRequest(**{**SCRIPT, "target_duration_sec": 120})
     assert "Use every scene." in main._script_prompt(req, "cinematic", "")
@@ -221,7 +238,7 @@ def test_quota_fails_closed(monkeypatch, upstream, expected):
 
     monkeypatch.setenv("LICENSE_SERVICE_URL", "http://license")
     monkeypatch.setenv("GEMINI_API_KEY", "key")
-    monkeypatch.setattr(main, "_call_gemini", lambda prompt, model: '[{"scene": 1, "narration": "Một"}]')
+    monkeypatch.setattr(main, "_call_gemini", lambda prompt, model, effort: '[{"scene": 1, "narration": "Một"}]')
     monkeypatch.setattr(main.httpx, "post", fake_post)
     assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == expected
     assert sent["x-internal-service-secret"] == main.INTERNAL_SECRET

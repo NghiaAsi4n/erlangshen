@@ -5,7 +5,8 @@ const DELAY_MS = 400;
 const WARM_MS = 300;
 
 /**
- * Draws the tooltip of any element with `data-tip`, below it. With `data-tip-card` it is a card to the right instead,
+ * Draws the tooltip of any element with `data-tip`, below it or, with `data-tip-side="top"`, above it.
+ * `data-tip-keys` adds a keyboard shortcut. With `data-tip-card` it is a card to the right instead,
  * and the value is a second line. One listener serves the whole window, so a button needs only the attribute.
  */
 export function Tooltips() {
@@ -83,7 +84,8 @@ export function Tooltips() {
         ? { left: rect.right + 8, top: fit(rect.top + (rect.height - box.offsetHeight) / 2, box.offsetHeight, window.innerHeight) }
         : {
             left: fit(rect.left + (rect.width - box.offsetWidth) / 2, box.offsetWidth, window.innerWidth),
-            top: below + box.offsetHeight <= window.innerHeight - 8 ? below : rect.top - 6 - box.offsetHeight,
+            top:
+              target.dataset.tipSide !== "top" && below + box.offsetHeight <= window.innerHeight - 8 ? below : rect.top - 6 - box.offsetHeight,
           },
     );
   }, [target, isCard]);
@@ -101,6 +103,7 @@ export function Tooltips() {
       }`}
     >
       {target.dataset.tip}
+      {target.dataset.tipKeys && <span className="ml-2 text-[12px] text-white/60">{target.dataset.tipKeys}</span>}
       {detail && <div className="mt-0.5 text-[13px] text-faint">{detail}</div>}
     </div>
   );

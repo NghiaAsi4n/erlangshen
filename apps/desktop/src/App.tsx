@@ -179,6 +179,12 @@ export function App() {
   const [quotaLabel, setQuotaLabel] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [offlineBanner, setOfflineBanner] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const [voices, setVoices] = useState<VoiceOption[]>(DEFAULT_VOICES);
   const [presets, setPresets] = useState<PresetOption[]>([]);
@@ -560,6 +566,7 @@ export function App() {
     a.download = `${activeProject.id}.esproj`;
     a.click();
     URL.revokeObjectURL(url);
+    setNotice(`Đang lưu ${a.download} vào thư mục Downloads của bạn.`);
   }
 
   function handleImportEsproj(jsonText: string) {
@@ -1166,6 +1173,12 @@ export function App() {
             <div role="alert" className="mx-6 mt-2 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 break-words">{offlineBanner}</span>
+            </div>
+          )}
+
+          {notice && (
+            <div role="status" className="mx-6 mt-2 rounded-xl border border-line bg-hover px-4 py-2.5 text-[13px] text-ink">
+              {notice}
             </div>
           )}
 

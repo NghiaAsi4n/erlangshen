@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FeedbackDialog, type FeedbackCategory } from "./components/FeedbackDialog";
 import { Greeting } from "./components/Greeting";
 import { Hound } from "./components/Hound";
+import { savedMark, type Mark } from "./components/PixelMark";
 import { SeasonScene } from "./components/SeasonScene";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -92,6 +93,7 @@ const USER_STORAGE_KEY = "erlangshen_desktop_user_label";
 const EMAIL_STORAGE_KEY = "erlangshen_desktop_user_email";
 const SIDEBAR_WIDTH_STORAGE_KEY = "erlangshen_desktop_sidebar_width";
 const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
+const MARK_STORAGE_KEY = "erlangshen_desktop_greeting_mark";
 
 /** Used until the server answers. It adds Vbee voices when it has credentials for them. */
 const DEFAULT_VOICES: VoiceOption[] = [
@@ -263,6 +265,7 @@ export function App() {
   shownChatId.current = activeChat.id;
 
   // Weather only flavours the greeting, and is looked up only once the user has picked a city
+  const [mark, setMark] = useState(() => savedMark(localStorage.getItem(MARK_STORAGE_KEY)));
   const [weatherCity, setWeatherCity] = useState<WeatherCity | null>(() => {
     const saved = localStorage.getItem(WEATHER_CITY_STORAGE_KEY);
     return saved !== null && saved in WEATHER_CITIES ? (saved as WeatherCity) : null;
@@ -738,6 +741,11 @@ export function App() {
     else localStorage.removeItem(WEATHER_CITY_STORAGE_KEY);
     setWeather(undefined);
     setWeatherCity(city);
+  }
+
+  function changeMark(next: Mark) {
+    localStorage.setItem(MARK_STORAGE_KEY, next);
+    setMark(next);
   }
 
   function openStudio(tab: ArtifactTab) {
@@ -1274,9 +1282,11 @@ export function App() {
           quota={quota}
           hwid={hwid}
           weatherCity={weatherCity}
+          mark={mark}
           apiBase={API_BASE}
           onChangeLang={changeLang}
           onChangeWeatherCity={changeWeatherCity}
+          onChangeMark={changeMark}
           onRefreshEngine={probeEngine}
           onOpenWeb={openWeb}
           onClose={() => setDialog(null)}
@@ -1352,7 +1362,7 @@ export function App() {
               <div className="relative w-full max-w-[680px]">
                 {/* The greeting stays centred. The hound needs 92 px to its right, less what is free beyond the composer */}
                 <div className="grid grid-cols-[minmax(var(--side),1fr)_auto_minmax(var(--side),1fr)] [--side:clamp(0px,432px-50cqw,92px)] [@media(max-height:260px)]:hidden">
-                  <Greeting text={greeting} />
+                  <Greeting text={greeting} mark={mark} onChangeMark={() => setDialog("settings")} />
                   <Hound />
                 </div>
                 {composer}

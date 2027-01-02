@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
-import weaponMark from "../assets/weapon-mark.svg";
+import { t } from "../i18n";
+import { PixelMark, type Mark } from "./PixelMark";
 
 const MAX_PX = 34;
 const MIN_PX = 24;
 
-/** The line above the composer. A long one gets smaller type to stay on one line, and wraps only below MIN_PX. */
-export function Greeting({ text }: { text: string }) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
+/** The line above the composer, after a mark that opens the settings where it can be changed. A long one gets smaller type to stay on one line, and wraps only below MIN_PX. */
+export function Greeting({ text, mark, onChangeMark }: { text: string; mark: Mark; onChangeMark: () => void }) {
+  const headingRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLHeadingElement>(null);
 
   useLayoutEffect(() => {
     const heading = headingRef.current!;
@@ -25,12 +26,14 @@ export function Greeting({ text }: { text: string }) {
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", fit);
     };
-  }, [text]);
+  }, [text, mark]);
 
   return (
-    <h1 ref={headingRef} className="col-start-2 flex items-center gap-3 pb-6 font-serif text-[34px] leading-tight tracking-[-0.02em]">
-      <img src={weaponMark} alt="" className="h-14 shrink-0" />
-      <span ref={textRef} className="text-balance">{text}</span>
-    </h1>
+    <div ref={headingRef} className="col-start-2 flex items-center gap-3 pb-6 font-serif text-[34px] leading-tight tracking-[-0.02em]">
+      <button type="button" data-tip={t("Đổi hình chào", "Change the mark")} aria-label={t("Đổi hình chào", "Change the mark")} onClick={onChangeMark} className="shrink-0 rounded-lg">
+        <PixelMark mark={mark} />
+      </button>
+      <h1 ref={textRef} className="text-balance">{text}</h1>
+    </div>
   );
 }

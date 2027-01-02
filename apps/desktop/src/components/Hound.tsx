@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import sprite from "../assets/hound.png";
-import { artPixel } from "../pixelArt";
+import { useArtPixel } from "./PixelMark";
 
 const FRAME = { width: 50, height: 46, count: 12 };
 const SPEED_PX_PER_SEC = 40;
@@ -12,18 +12,11 @@ const SPEED_PX_PER_SEC = 40;
  */
 export function Hound() {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [pixel, setPixel] = useState(artPixel);
+  const pixel = useArtPixel();
   // `at` is a share of the track, so the hound stays inside it when the window is resized
   const [pose, setPose] = useState({ at: 1, seconds: 0, facingLeft: true, running: false });
   const width = FRAME.width * pixel;
   const height = FRAME.height * pixel;
-
-  // The display scale changes when the window moves to another screen
-  useEffect(() => {
-    const update = () => setPixel(artPixel());
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

@@ -1,5 +1,6 @@
 import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { savedMark } from "./components/PixelMark";
 import { sidebarWidth } from "./components/SidebarResizer";
 import { pickGreeting } from "./greeting";
 import { retranslate, setLang, t } from "./i18n";
@@ -27,6 +28,11 @@ describe("studio", () => {
     setLang("en");
     expect([ago(5), ago(125), ago(2 * 1440)]).toEqual(["5m ago", "2h ago", "2d ago"]);
     expect(ago(40 * 1440)).toBe("Nov 23, 2026");
+  });
+
+  it("falls back to the default greeting mark when the saved one is unknown", () => {
+    expect(savedMark("flame")).toBe("flame");
+    expect([savedMark(null), savedMark("toString"), savedMark("")]).toEqual(["cloud", "cloud", "cloud"]);
   });
 
   it("gives each line of dialogue to exactly one scene", () => {

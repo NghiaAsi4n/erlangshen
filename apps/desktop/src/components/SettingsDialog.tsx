@@ -5,6 +5,7 @@ import { isOlderVersion, quotaUsage, type Quota } from "../studio";
 import type { EngineCapabilities } from "../types";
 import { WEATHER_CITIES, type WeatherCity } from "../weather";
 import { Dialog } from "./Dialog";
+import { MARK_IDS, markLabel, PixelMark, type Mark } from "./PixelMark";
 
 const CONTROL = "shrink-0 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[13px] hover:bg-hover disabled:opacity-50";
 
@@ -25,15 +26,17 @@ interface SettingsDialogProps {
   quota: Quota | null;
   hwid: string;
   weatherCity: WeatherCity | null;
+  mark: Mark;
   apiBase: string;
   onChangeLang: (lang: LangCode) => void;
   onChangeWeatherCity: (city: WeatherCity | null) => void;
+  onChangeMark: (mark: Mark) => void;
   onRefreshEngine: () => void;
   onOpenWeb: (path: string) => void;
   onClose: () => void;
 }
 
-export function SettingsDialog({ engine, quota, hwid, weatherCity, apiBase, onChangeLang, onChangeWeatherCity, onRefreshEngine, onOpenWeb, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ engine, quota, hwid, weatherCity, mark, apiBase, onChangeLang, onChangeWeatherCity, onChangeMark, onRefreshEngine, onOpenWeb, onClose }: SettingsDialogProps) {
   const [update, setUpdate] = useState<{ step: "idle" | "checking" | "latest" | "offline" } | { step: "available"; version: string }>({ step: "idle" });
   const usage = quota && quotaUsage(quota, new Date());
 
@@ -82,6 +85,22 @@ export function SettingsDialog({ engine, quota, hwid, weatherCity, apiBase, onCh
             <div className="h-full bg-link" style={{ width: `${usage.percent}%` }} />
           </div>
         )}
+      </Row>
+      <Row label={t("Hình trước lời chào", "Mark before the greeting")} hint={markLabel(mark)}>
+        <div className="flex shrink-0 gap-1">
+          {MARK_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={markLabel(id)}
+              aria-pressed={id === mark}
+              onClick={() => onChangeMark(id)}
+              className={`flex h-13 w-11 items-center justify-center rounded-lg border ${id === mark ? "border-link bg-hover" : "border-transparent hover:bg-hover"}`}
+            >
+              <PixelMark mark={id} />
+            </button>
+          ))}
+        </div>
       </Row>
       <Row
         label={t("Thời tiết trong lời chào", "Weather in the greeting")}

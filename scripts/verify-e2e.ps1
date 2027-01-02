@@ -12,14 +12,14 @@ if ($busy.Count -gt 0) { throw "Port(s) already in use: $(($busy.Port | Sort-Obj
 $gw = "http://127.0.0.1:$($ports.gateway)"
 $engine = "http://127.0.0.1:$($ports.engine)"
 
-$envNames = "NODE_ENV", "PORT", "HOST", "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "RELAY_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID", "ERLANGSHEN_PROJECTS_DIR", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
+$envNames = "NODE_ENV", "PORT", "HOST", "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "THIRD_PARTY_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID", "ERLANGSHEN_PROJECTS_DIR", "JWT_SECRET", "INTERNAL_SERVICE_SECRET", "ERLANGSHEN_ENGINE_TOKEN",
   "AUTH_SERVICE_URL", "LICENSE_SERVICE_URL", "CATALOG_SERVICE_URL", "AI_GATEWAY_URL"
 $savedEnv = @{}
 foreach ($n in $envNames) { $savedEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
 $env:NODE_ENV = "development"
 $env:HOST = $null
 # Embedded in-memory database, no Google and no AI providers: the suite needs nothing but this repository
-foreach ($n in "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "RELAY_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID") { [Environment]::SetEnvironmentVariable($n, $null) }
+foreach ($n in "DATABASE_URL", "DEV_DATA_DIR", "GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "THIRD_PARTY_API_KEY", "OPENAI_API_KEY", "VBEE_APP_ID") { [Environment]::SetEnvironmentVariable($n, $null) }
 $env:ERLANGSHEN_PROJECTS_DIR = Join-Path ([IO.Path]::GetTempPath()) "erlangshen-e2e-$([guid]::NewGuid())"
 $env:JWT_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"
 $env:INTERNAL_SERVICE_SECRET = "$([guid]::NewGuid())$([guid]::NewGuid())"

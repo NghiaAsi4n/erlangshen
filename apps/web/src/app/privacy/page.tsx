@@ -19,8 +19,8 @@ const SECTIONS = [
   {
     titleVi: "03. Dữ liệu gửi qua AI Gateway",
     titleEn: "03. Data sent through the AI Gateway",
-    bodyVi: "Khi bạn yêu cầu viết kịch bản, mốc thời gian, ghi chú và lời thoại của các cảnh được gửi tới Muse (Meta), Gemini hoặc OpenAI. Khi bạn tạo giọng đọc, nội dung kịch bản được gửi tới Vbee hoặc Edge-TTS. Hình ảnh và âm thanh của phim không được gửi đi.",
-    bodyEn: "When you ask for a script, the times, notes and dialogue of your scenes are sent to Muse (Meta), Gemini or OpenAI. When you create a voiceover, the script text is sent to Vbee or Edge-TTS. The picture and sound of your film are never sent.",
+    bodyVi: "Khi bạn yêu cầu viết kịch bản, mốc thời gian, ghi chú và lời thoại của các cảnh được gửi tới Gemini hoặc OpenAI. Khi bạn tạo giọng đọc, nội dung kịch bản được gửi tới Vbee hoặc Edge-TTS. Hình ảnh và âm thanh của phim không được gửi đi.",
+    bodyEn: "When you ask for a script, the times, notes and dialogue of your scenes are sent to Gemini or OpenAI. When you create a voiceover, the script text is sent to Vbee or Edge-TTS. The picture and sound of your film are never sent.",
   },
   {
     titleVi: "04. Quyền của người dùng (GDPR / CCPA / NĐ 13/2023)",

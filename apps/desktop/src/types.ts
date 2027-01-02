@@ -93,7 +93,11 @@ export interface VoiceOption {
 export interface ModelOption {
   id: string;
   provider: string;
+  /** How long it can think before it writes. Empty when that cannot be set. */
+  efforts: Effort[];
 }
+
+export type Effort = "low" | "medium" | "high";
 
 export interface PresetOption {
   id: string;

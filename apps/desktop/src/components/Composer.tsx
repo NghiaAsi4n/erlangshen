@@ -17,7 +17,7 @@ import {
   Timer,
 } from "lucide-react";
 import { t } from "../i18n";
-import type { ArtifactTab, EngineCapabilities, ModelOption, ProjectChat, StudioProject } from "../types";
+import type { ArtifactTab, Effort, EngineCapabilities, ModelOption, ProjectChat, StudioProject } from "../types";
 import { Menu, MenuDivider, MenuHeading, MenuItem, MenuSub } from "./Menu";
 import { ModelMenu } from "./ModelMenu";
 
@@ -47,6 +47,7 @@ interface ComposerProps {
   chat: ProjectChat;
   models: ModelOption[];
   model: string | null;
+  effort: Effort;
   engine: EngineCapabilities;
   onChangePrompt: (value: string) => void;
   onSend: (text?: string) => void;
@@ -55,6 +56,7 @@ interface ComposerProps {
   onOpenStudio: (tab: ArtifactTab) => void;
   onRefreshEngine: () => void;
   onChangeModel: (model: string | null) => void;
+  onChangeEffort: (effort: Effort) => void;
   onChangeChat: (patch: Partial<Pick<ProjectChat, "tone" | "language" | "targetDurationSec">>) => void;
 }
 
@@ -68,6 +70,7 @@ export function Composer({
   chat,
   models,
   model,
+  effort,
   engine,
   onChangePrompt,
   onSend,
@@ -76,6 +79,7 @@ export function Composer({
   onOpenStudio,
   onRefreshEngine,
   onChangeModel,
+  onChangeEffort,
   onChangeChat,
 }: ComposerProps) {
   const tone = chat.tone ?? "cinematic";
@@ -183,6 +187,8 @@ export function Composer({
       <div className="mt-2.5 flex items-center gap-1 px-1.5">
         <Menu
           label={t("Chọn dự án", "Choose a project")}
+          tip={t("Dự án", "Project")}
+          tooltipSide="top"
           className="min-w-0"
           trigger={
             <>
@@ -203,6 +209,8 @@ export function Composer({
 
         <Menu
           label={t("Trạng thái Local Engine", "Local Engine status")}
+          tip={t("Chạy trên", "Runs on")}
+          tooltipSide="top"
           className="shrink-0"
           trigger={
             <>
@@ -239,7 +247,7 @@ export function Composer({
 
         <span className="flex-1" />
 
-        <ModelMenu models={models} model={model} side={menuSide} triggerClassName={PILL} onChange={onChangeModel} />
+        <ModelMenu models={models} model={model} side={menuSide} triggerClassName={PILL} onChange={onChangeModel} onChangeEffort={onChangeEffort} effort={effort} />
       </div>
     </div>
   );

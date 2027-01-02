@@ -28,6 +28,7 @@ import type {
   DialogueLine,
   EngineCapabilities,
   ExportSettings,
+  Effort,
   ModelOption,
   NarrationPart,
   PresetOption,
@@ -96,6 +97,7 @@ const EMAIL_STORAGE_KEY = "erlangshen_desktop_user_email";
 const SIDEBAR_WIDTH_STORAGE_KEY = "erlangshen_desktop_sidebar_width";
 const WEATHER_CITY_STORAGE_KEY = "erlangshen_desktop_weather_city";
 const MODEL_STORAGE_KEY = "erlangshen_desktop_ai_model";
+const EFFORT_STORAGE_KEY = "erlangshen_desktop_ai_effort";
 const MARK_STORAGE_KEY = "erlangshen_desktop_greeting_mark";
 
 /** Used until the server answers. It adds Vbee voices when it has credentials for them. */
@@ -249,6 +251,10 @@ export function App() {
   const [pickedModel, setPickedModel] = useState(() => localStorage.getItem(MODEL_STORAGE_KEY));
   // A model the server no longer offers counts as no choice
   const model = models.length === 0 || models.some((m) => m.id === pickedModel) ? pickedModel : null;
+  const [effort, setEffort] = useState<Effort>(() => {
+    const saved = localStorage.getItem(EFFORT_STORAGE_KEY);
+    return saved === "low" || saved === "high" ? saved : "medium";
+  });
   const [presets, setPresets] = useState<PresetOption[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState("");
   const [voiceId, setVoiceId] = useState("vi-VN-NamMinhNeural");
@@ -1013,6 +1019,7 @@ export function App() {
         target_duration_sec: activeChat.targetDurationSec ?? 90,
         preset_id: selectedPresetId || undefined,
         model: model ?? undefined,
+        effort,
         scenes: scenes.map((s) => ({
           index: s.index,
           start_ms: s.start_ms,
@@ -1248,7 +1255,7 @@ export function App() {
           content: [
             res.full_script,
             res.provider === "offline-mock"
-              ? t("— Đây là bản nháp giả vì máy chủ chưa có AI key (MUSE_API_KEY, GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit.", "— This is a mock draft because the server has no AI key (MUSE_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY). No credits were used.")
+              ? t("— Đây là bản nháp giả vì máy chủ chưa có AI key (GEMINI_API_KEY hoặc OPENAI_API_KEY). Không trừ credit.", "— This is a mock draft because the server has no AI key (GEMINI_API_KEY or OPENAI_API_KEY). No credits were used.")
               : t(`— Dùng ${res.lines.length}/${res.sceneCount} cảnh · đã trừ ${res.credits_used} AI credits (${modelLabel(res.model)}).`, `— Used ${res.lines.length}/${res.sceneCount} scenes · ${res.credits_used} AI credits charged (${modelLabel(res.model)}).`),
             res.dialogueProblem && t(`— Chưa dùng được lời thoại của phim: ${res.dialogueProblem}`, `— The film's dialogue could not be used: ${res.dialogueProblem}`),
           ]
@@ -1297,6 +1304,7 @@ export function App() {
       chat={activeChat}
       models={models}
       model={model}
+      effort={effort}
       engine={engine}
       onChangePrompt={setPrompt}
       onSend={handleSend}
@@ -1305,6 +1313,7 @@ export function App() {
       onOpenStudio={openStudio}
       onRefreshEngine={probeEngine}
       onChangeModel={changeModel}
+      onChangeEffort={(next) => { localStorage.setItem(EFFORT_STORAGE_KEY, next); setEffort(next); }}
       onChangeChat={(patch) => updateActiveChat((c) => ({ ...c, ...patch }))}
     />
   );

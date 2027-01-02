@@ -78,44 +78,25 @@ def test_live_script_keeps_the_scenes_the_model_chose_in_film_order(monkeypatch,
     assert "Ta là Nhị Lang." in prompts[0] and "Choose the ones" in prompts[0]
 
 
-def muse(content):
+def openai(content):
     return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
 
-def test_muse_writes_the_script_before_any_other_provider(monkeypatch, ledger):
-    sent = []
-
+@pytest.mark.parametrize("reply", [httpx.Response(403), httpx.ReadTimeout("slow"), httpx.Response(200, json={}), gemini("not json"),
+                                   gemini("[]"), gemini('[{"scene": 9, "narration": "Một"}]')])
+def test_openai_takes_over_when_gemini_fails(monkeypatch, ledger, reply):
     def post(url, **kw):
-        sent.append((url, kw))
-        return muse('{"lines": [{"scene": 1, "narration": "Mở"}]}')
-
-    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
-    monkeypatch.setenv("GEMINI_API_KEY", "key")
-    monkeypatch.setattr(main.httpx, "post", post)
-    body = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
-    assert (body["mode"], body["provider"], body["model"]) == ("live", "muse", "muse-spark-1.3")
-    assert body["full_script"] == "Mở"
-    [(url, kw)] = sent
-    assert url == "https://api.meta.ai/v1/chat/completions"
-    assert kw["headers"]["Authorization"] == "Bearer muse-key"
-    assert kw["json"]["response_format"]["type"] == "json_schema"
-
-
-@pytest.mark.parametrize("reply", [httpx.Response(403), httpx.ReadTimeout("slow"), muse(None), muse("not json"), muse("[]"),
-                                   muse('{"lines": []}'), muse('{"lines": [{"scene": 9, "narration": "Một"}]}')])
-def test_gemini_takes_over_when_muse_fails(monkeypatch, ledger, reply):
-    def post(url, **kw):
-        if "api.meta.ai" not in url:
-            return gemini('[{"scene": 1, "narration": "Mở"}]')
+        if "api.openai.com" in url:
+            return openai('[{"scene": 1, "narration": "Mở"}]')
         if isinstance(reply, Exception):
             raise reply
         return reply
 
-    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
     monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
     monkeypatch.setattr(main.httpx, "post", post)
     body = client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).json()
-    assert (body["provider"], body["full_script"]) == ("gemini", "Mở")
+    assert (body["provider"], body["full_script"]) == ("openai", "Mở")
     assert ledger == [body["credits_used"]]
 
 
@@ -127,21 +108,38 @@ def test_the_user_can_pick_any_listed_model_and_gets_no_other(monkeypatch, ledge
         return httpx.Response(500) if "lite" in url else gemini('[{"scene": 1, "narration": "Mở"}]')
 
     assert client.get("/ai/models").json() == {"items": []}
-    monkeypatch.setenv("MUSE_API_KEY", "muse-key")
     monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
     monkeypatch.setattr(main.httpx, "post", post)
     ids = [m["id"] for m in client.get("/ai/models").json()["items"]]
-    assert ids == ["muse-spark-1.3", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert ids == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-4o-mini"]
 
     def generate(model):
         return client.post("/ai/script/generate", json={**SCRIPT, "model": model}, headers=TRUSTED)
 
     assert generate("gemini-3.8-flash").json()["model"] == "gemini-3.8-flash"
-    assert generate("gpt-4o-mini").status_code == 409
+    assert generate("gemini-1").status_code == 409
     assert len(ledger) == 1
     assert generate("gemini-3.5-flash-lite").status_code == 502
     assert sum(ledger) == ledger[0]
     assert [u.split("/")[-1] for u in urls] == ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"]
+
+
+def test_effort_reaches_only_models_that_take_it(monkeypatch, ledger):
+    levels = []
+
+    def post(url, **kw):
+        levels.append(kw["json"]["generationConfig"].get("thinkingConfig"))
+        return gemini('[{"scene": 1, "narration": "Mở"}]')
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-old")
+    monkeypatch.setattr(main.httpx, "post", post)
+    assert [m["efforts"] for m in client.get("/ai/models").json()["items"]] == [[], main.EFFORTS, main.EFFORTS]
+    for model, effort, status in [("gemini-old", "high", 200), ("gemini-3.8-flash", "high", 200), ("gemini-3.8-flash", "max", 422)]:
+        res = client.post("/ai/script/generate", json={**SCRIPT, "model": model, "effort": effort}, headers=TRUSTED)
+        assert res.status_code == status
+    assert levels == [None, {"thinkingLevel": "HIGH"}]
 
 
 def test_short_film_uses_every_scene():
@@ -282,7 +280,7 @@ def test_quota_fails_closed(monkeypatch, upstream, expected):
 
     monkeypatch.setenv("LICENSE_SERVICE_URL", "http://license")
     monkeypatch.setenv("GEMINI_API_KEY", "key")
-    monkeypatch.setattr(main, "_call_gemini", lambda prompt, model: '[{"scene": 1, "narration": "Một"}]')
+    monkeypatch.setattr(main, "_call_gemini", lambda prompt, model, effort: '[{"scene": 1, "narration": "Một"}]')
     monkeypatch.setattr(main.httpx, "post", fake_post)
     assert client.post("/ai/script/generate", json=SCRIPT, headers=TRUSTED).status_code == expected
     assert sent["x-internal-service-secret"] == main.INTERNAL_SECRET

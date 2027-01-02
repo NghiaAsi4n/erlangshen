@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, Info, type LucideIcon } from "lucide-react";
 
 interface MenuProps {
   label: string;
@@ -16,16 +16,32 @@ interface MenuProps {
   floating?: boolean;
   /** Off where the trigger already shows the label as text. */
   tooltip?: boolean;
+  /** Tooltip text, where it should be shorter than the label. */
+  tip?: string;
+  tooltipSide?: "top";
+  /** Ctrl+Shift and this key open and close the menu. */
+  openKey?: string;
   children: (close: () => void) => ReactNode;
 }
 
-export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", hasSubmenus = false, floating = false, tooltip = true, children }: MenuProps) {
+export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", hasSubmenus = false, floating = false, tooltip = true, tip = label, tooltipSide, openKey, children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [maxHeight, setMaxHeight] = useState<number>();
   const [position, setPosition] = useState<{ left: number; top: number; minWidth?: number }>();
+
+  useEffect(() => {
+    if (!openKey) return;
+    function onKey(e: KeyboardEvent) {
+      if (!e.ctrlKey || !e.shiftKey || e.altKey || e.key.toUpperCase() !== openKey) return;
+      e.preventDefault(); // the web view would open its developer tools on Ctrl+Shift+I
+      if (!e.repeat && !document.querySelector("dialog[open]")) setOpen((v) => !v);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openKey]);
 
   // Scroll inside the popover rather than run past the window edge
   useLayoutEffect(() => {
@@ -88,7 +104,10 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
       <button
         ref={triggerRef}
         type="button"
-        data-tip={tooltip ? label : undefined}
+        data-tip={tooltip ? tip : undefined}
+        data-tip-side={tooltipSide}
+        data-tip-keys={openKey && `Ctrl+Shift+${openKey}`}
+        aria-keyshortcuts={openKey && `Control+Shift+${openKey}`}
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -115,6 +134,9 @@ interface MenuItemProps {
   icon?: LucideIcon;
   label: string;
   hint?: string;
+  /** A small grey label after the text, with more about it in a tooltip. */
+  badge?: string;
+  badgeTip?: string;
   /** Short text at the right edge, such as a keyboard shortcut. */
   trailing?: string;
   /** A key that picks this item while the menu is open. */
@@ -124,7 +146,7 @@ interface MenuItemProps {
   onClick: () => void;
 }
 
-export function MenuItem({ icon: Icon, label, hint, trailing, shortcut, danger, checked, onClick }: MenuItemProps) {
+export function MenuItem({ icon: Icon, label, hint, badge, badgeTip, trailing, shortcut, danger, checked, onClick }: MenuItemProps) {
   return (
     <button
       type="button"
@@ -136,11 +158,19 @@ export function MenuItem({ icon: Icon, label, hint, trailing, shortcut, danger, 
     >
       {Icon && <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />}
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{label}</span>
+        <span className="flex items-center gap-2">
+          <span className="truncate">{label}</span>
+          {badge && (
+            <span data-tip={badgeTip} className="flex shrink-0 items-center gap-1 rounded-full bg-hover px-2 text-[12px] text-muted">
+              <Info className="h-3 w-3" />
+              {badge}
+            </span>
+          )}
+        </span>
         {hint && <span className="block truncate text-[11.5px] text-faint">{hint}</span>}
       </span>
-      {(trailing ?? shortcut) && <span className="shrink-0 text-[13px] text-faint">{trailing ?? shortcut}</span>}
-      {checked && <Check className="h-4 w-4 shrink-0" />}
+      {(trailing ?? shortcut) && !(checked && !trailing) && <span className="shrink-0 text-[13px] text-faint">{trailing ?? shortcut}</span>}
+      {checked && <Check className="h-4 w-4 shrink-0 text-[#2c84db]" />}
     </button>
   );
 }
@@ -148,12 +178,14 @@ export function MenuItem({ icon: Icon, label, hint, trailing, shortcut, danger, 
 /** A row that opens more rows beside it, on hover or click. Needs hasSubmenus on the menu. */
 export function MenuSub({ icon: Icon, label, value, children }: { icon?: LucideIcon; label: string; value?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [toLeft, setToLeft] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
-  // Move up when the list would run past the bottom of the window
+  // Open to the left when the window ends on the right, and move up when the list would run past the bottom of the window
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!open || !box) return;
+    if (box.getBoundingClientRect().right > window.innerWidth - 8) setToLeft(true);
     const over = box.getBoundingClientRect().bottom - (window.innerHeight - 8);
     if (over > 0) box.style.marginTop = `${-over}px`;
   }, [open]);
@@ -173,7 +205,7 @@ export function MenuSub({ icon: Icon, label, value, children }: { icon?: LucideI
       </button>
       {open && (
         // The padding keeps the pointer inside while it crosses the gap
-        <div className="absolute top-0 left-full z-50 pl-2">
+        <div className={`absolute top-0 z-50 ${toLeft ? "right-full pr-2" : "left-full pl-2"}`}>
           <div ref={boxRef} className="max-h-[60vh] max-w-[260px] min-w-[180px] overflow-y-auto rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)]">{children}</div>
         </div>
       )}

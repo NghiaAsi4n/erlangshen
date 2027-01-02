@@ -34,12 +34,12 @@ const STAGES = [
   {
     code: "03",
     name: "ASR & SCRIPTING",
-    engine: "SRT/Faster-Whisper + Muse / Gemini / OpenAI",
+    engine: "SRT/Faster-Whisper + Gemini / OpenAI",
     summaryVi: "Nhập phụ đề .srt/.vtt hoặc nhận dạng giọng nói local bằng Faster-Whisper. Sau đó AI Gateway viết kịch bản narration theo tone và preset pacing.",
     summaryEn: "Imports .srt/.vtt subtitles or recognises speech on your computer with Faster-Whisper. The AI Gateway then writes the narration in the chosen tone and pacing preset.",
     output: "ScriptLine[{ scene_index, narration }] + credits_used",
     metrics: [
-      { k: "LLM Providers", v: "Muse · Gemini · OpenAI" },
+      { k: "LLM Providers", v: "Gemini · OpenAI" },
       { k: "Quota Gate", v: "license-service /internal/quota" },
       { k: "Endpoint", v: "POST /api/v1/ai/script/generate" },
     ],

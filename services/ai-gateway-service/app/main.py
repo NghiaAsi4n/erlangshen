@@ -106,6 +106,8 @@ class ScriptGenerateRequest(BaseModel):
     preset_id: str | None = None
     # One of GET /ai/models. Without it, the preferred model of each provider is tried in turn
     model: str | None = Field(default=None, min_length=1, max_length=100)
+    # How long the model thinks first. Models that do not list it in GET /ai/models ignore it
+    effort: Literal["low", "medium", "high"] = "medium"
 
     @field_validator("scenes")
     @classmethod
@@ -125,7 +127,7 @@ class ScriptLine(BaseModel):
 class ScriptGenerateResponse(BaseModel):
     model: str
     mode: Literal["live", "offline-mock"]
-    provider: Literal["muse", "gemini", "openai", "offline-mock"]
+    provider: Literal["gemini", "openai", "offline-mock"]
     title: str
     lines: list[ScriptLine]
     full_script: str
@@ -227,56 +229,23 @@ def _provider_post(url: str, **kwargs) -> dict:
         raise ProviderError("invalid JSON") from exc
 
 
-# Muse holds its reply to this shape. The list sits in an object because "strict" schemas need one at the top
-MUSE_SCRIPT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "lines": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"scene": {"type": "integer"}, "narration": {"type": "string"}},
-                "required": ["scene", "narration"],
-                "additionalProperties": False,
-            },
-        }
-    },
-    "required": ["lines"],
-    "additionalProperties": False,
-}
+# Gemini models that take a thinking level. Older ones answer with an error when they get one
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+EFFORTS = ["low", "medium", "high"]
 
 
-def _call_muse(prompt: str, model: str) -> str:
-    data = _provider_post(
-        "https://api.meta.ai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {os.environ['MUSE_API_KEY'].strip()}"},
-        json={
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            # The default effort is high, which is slow and bills more output than a short script needs
-            "reasoning_effort": "low",
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "film_script", "strict": True, "schema": MUSE_SCRIPT_SCHEMA},
-            },
-        },
-        timeout=60.0,
-    )
-    try:
-        return json.dumps(json.loads(data["choices"][0]["message"]["content"])["lines"])
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise ProviderError("empty or malformed response") from exc
-
-
-def _call_gemini(prompt: str, model: str) -> str:
+def _call_gemini(prompt: str, model: str, effort: str) -> str:
+    config: dict = {"temperature": 0.7, "responseMimeType": "application/json"}
+    if model in GEMINI_MODELS:
+        config["thinkingConfig"] = {"thinkingLevel": effort.upper()}
     data = _provider_post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
         json={
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"},
+            "generationConfig": config,
         },
-        timeout=60.0,
+        timeout=120.0,
     )
     try:
         parts = data["candidates"][0]["content"]["parts"]
@@ -285,7 +254,7 @@ def _call_gemini(prompt: str, model: str) -> str:
         raise ProviderError("empty response") from exc
 
 
-def _call_openai(prompt: str, model: str) -> str:
+def _call_openai(prompt: str, model: str, effort: str) -> str:
     data = _provider_post(
         "https://api.openai.com/v1/chat/completions",
         headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}"},
@@ -302,11 +271,9 @@ def _configured(name: str) -> bool:
     return bool(os.getenv(name, "").strip())
 
 
-def _llm_providers() -> list[tuple[str, str, Callable[[str, str], str]]]:
+def _llm_providers() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     """(provider, preferred model, call) for each provider that has a key, in order of preference."""
     providers = []
-    if _configured("MUSE_API_KEY"):
-        providers.append(("muse", os.getenv("MUSE_MODEL") or "muse-spark-1.3", _call_muse))
     if _configured("GEMINI_API_KEY"):
         providers.append(("gemini", os.getenv("GEMINI_MODEL") or "gemini-3.8-flash", _call_gemini))
     if _configured("OPENAI_API_KEY"):
@@ -315,10 +282,10 @@ def _llm_providers() -> list[tuple[str, str, Callable[[str, str], str]]]:
 
 
 # Further models the user can pick, next to the preferred one of the provider
-OTHER_MODELS = {"gemini": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]}
+OTHER_MODELS = {"gemini": GEMINI_MODELS}
 
 
-def _model_choices() -> list[tuple[str, str, Callable[[str, str], str]]]:
+def _model_choices() -> list[tuple[str, str, Callable[[str, str, str], str]]]:
     """Every (provider, model, call) the user can pick, starting with the one that is tried first."""
     return [
         (provider, model, call)
@@ -444,7 +411,6 @@ def health():
         "service": "ai-gateway-service",
         "status": "ok",
         "providers_configured": {
-            "muse": _configured("MUSE_API_KEY"),
             "gemini": _configured("GEMINI_API_KEY"),
             "openai": _configured("OPENAI_API_KEY"),
             "vbee": _vbee_configured(),
@@ -461,7 +427,10 @@ def list_presets():
 
 @app.get("/ai/models")
 def list_models():
-    return {"items": [{"id": model, "provider": provider} for provider, model, _ in _model_choices()]}
+    return {"items": [
+        {"id": model, "provider": provider, "efforts": EFFORTS if model in GEMINI_MODELS else []}
+        for provider, model, _ in _model_choices()
+    ]}
 
 
 @app.post("/ai/script/generate", response_model=ScriptGenerateResponse)
@@ -476,7 +445,7 @@ def generate_script(
         if not providers:
             raise HTTPException(status_code=409, detail="This AI model is not available. Choose another one.")
     if not providers and not IS_DEV:
-        raise HTTPException(status_code=503, detail="No AI provider is configured. Set MUSE_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY.")
+        raise HTTPException(status_code=503, detail="No AI provider is configured. Set GEMINI_API_KEY or OPENAI_API_KEY.")
     preset = next((p for p in NARRATIVE_PRESETS if p["id"] == req.preset_id), None)
     tone = preset["tone"] if preset else req.tone
     prompt = _script_prompt(req, tone, preset["prompt_template"] if preset else "")
@@ -488,7 +457,7 @@ def generate_script(
     model, provider, narrations = "offline-mock", "offline-mock", {}
     for provider, model, call in providers:
         try:
-            narrations = _parse_narrations(call(prompt, model), req.scenes)
+            narrations = _parse_narrations(call(prompt, model, req.effort), req.scenes)
             break
         except ProviderError as exc:
             log.warning("%s (%s) failed: %s", provider, model, exc)

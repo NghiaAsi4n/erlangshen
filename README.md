@@ -132,8 +132,8 @@ Key environment variables:
 | `VIETQR_ACCOUNT_NO`, `VIETQR_BANK_BIN`, `VIETQR_BANK_NAME`, `VIETQR_ACCOUNT_NAME` | Bank account shown at checkout. Outside development, checkout answers 503 while the account number is empty. |
 | `GATEWAY_PORT` / `POSTGRES_PORT` | Host ports used by Compose (default `8080` / `15432`). |
 | `NEXT_PUBLIC_API_URL` | Public URL of `api-gateway` (default: `http://localhost:8080/api/v1`). |
-| `MUSE_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). `MUSE_API_KEY` is a Meta Model API key. Outside development, script generation answers 503 without one. A failed request is refunded. |
-| `MUSE_MODEL` / `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`muse-spark-1.3`, `gemini-3.8-flash`, `gpt-4o-mini`). |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | LLM provider keys for `ai-gateway-service`. Those that are set are tried in this order until one delivers, unless the user picks a model in the desktop app (`GET /ai/models` lists them). Outside development, script generation answers 503 without one. A failed request is refunded. |
+| `GEMINI_MODEL` / `OPENAI_MODEL` | Override the default models (`gemini-3.8-flash`, `gpt-4o-mini`). |
 | `VBEE_APP_ID` / `VBEE_API_TOKEN` | Optional Vbee TTS credentials (paid). Without both, Vbee voices are hidden in the desktop app and marked "coming soon" on the pricing page. Edge-TTS voices need no key. |
 | `WHISPER_MODEL` | Speech recognition model of the local engine (default `small`, about 500 MB, downloaded on first use). `base` is faster, `medium` more accurate. |
 
@@ -152,7 +152,7 @@ The desktop app runs these steps; the first three happen on the user's computer 
 1. FFmpeg cuts the film into scenes.
 2. The local engine writes down the dialogue with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or reads an `.srt` / `.vtt` file.
 3. The desktop app matches each line of dialogue to its scene.
-4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Muse, Gemini or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
+4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to Gemini or OpenAI, which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
 5. The timeline keeps the chosen scenes. The voiceover is recorded per scene, and the export plays each recording when its scene starts. A script with a different number of paragraphs than selected scenes is read in one go from the start instead.
 
 The model does not see the picture. For a film with little dialogue, write a short note on each scene.
@@ -241,7 +241,7 @@ python cli.py serve --host 127.0.0.1 --port 18920
 
 - **Editorial Monochrome Web Platform**: Landing page with scaled architectural grid (`1600x832`), `/pricing` (`Plus` / `Pro` / `Ultra` monthly & annual billing), `/download` (dynamic release artifacts + SHA-256 verification commands), `/updates`, `/support`, `/portal` (Overview, Licensed Devices, Active Sessions, Account Preferences), and `/admin` (Control Plane with HWID ban/unban and feedback triage).
 - **Browser-to-Desktop Auth Pairing (`desktop_flow`)**: Desktop initiates a short-lived pairing session with its SHA-256 hardware ID (`get_machine_hwid`), opens `/?desktop_flow=<id>` in the system browser, redirects to `/desktop-auth`, and polls for one-time JWT pickup followed by automatic HWID workstation registration.
-- **Claude-Style Desktop Director Studio**: Light, chat-first layout with its own title bar (back / forward, session menu, share as `.esproj`, session contents, Studio toggle, window controls), a collapsible, resizable sidebar with search (`Ctrl+K`), new sessions (`Ctrl+N`), zoom (`Ctrl +`, `Ctrl -`, `Ctrl 0`) and chats grouped by project (pin, mark as unread, rename, move, archive, delete), an account menu (settings, AI usage, Vietnamese / English interface, help, feedback, plans), a composer that picks the project, the AI model (from those the server has a key for, or automatic) and the tone, language and length of the script and shows the local engine status, and a split-view Studio (scenes, script, voice, timeline and FFmpeg export). The start screen greets the user by time of day, season and Vietnamese holiday, and by the weather once they pick a city (from Open-Meteo, off by default), after one of six pixel-art spears picked in the settings, in front of animated pixel-art scenery for the season or holiday.
+- **Claude-Style Desktop Director Studio**: Light, chat-first layout with its own title bar (back / forward, session menu, share as `.esproj`, session contents, Studio toggle, window controls), a collapsible, resizable sidebar with search (`Ctrl+K`), new sessions (`Ctrl+N`), zoom (`Ctrl +`, `Ctrl -`, `Ctrl 0`) and chats grouped by project (pin, mark as unread, rename, move, archive, delete), an account menu (settings, AI usage, Vietnamese / English interface, help, feedback, plans), a composer that picks the project, the AI model and its thinking effort (from the models the server has a key for; `Ctrl+Shift+I`) and the tone, language and length of the script and shows the local engine status, and a split-view Studio (scenes, script, voice, timeline and FFmpeg export). The start screen greets the user by time of day, season and Vietnamese holiday, and by the weather once they pick a city (from Open-Meteo, off by default), after one of six pixel-art spears picked in the settings, in front of animated pixel-art scenery for the season or holiday.
 
 ---
 
@@ -310,7 +310,7 @@ The script registers the runner for this project only, turns off GitLab's shared
 1. Generate `JWT_SECRET`, `INTERNAL_SERVICE_SECRET` and the four database passwords, and set `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `CORS_ORIGINS` and `TRUST_PROXY` in `.env`. Services refuse to start with missing or published secrets.
 2. Set `NODE_ENV=production` so the public dev accounts are refused, and set `GOOGLE_CLIENT_ID` with the public web address as an authorized origin.
 3. Terminate TLS (HTTPS) at your edge proxy / load balancer (Cloudflare, Nginx, or Caddy) in front of `api-gateway` (`:8080`) and `web` (`:3000`).
-4. Configure `MUSE_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
+4. Configure `GEMINI_API_KEY` or `OPENAI_API_KEY` for script generation, and `VIETQR_*` to accept payments.
 5. Sign Tauri v2 desktop release binaries with a minisign keypair and publish artifacts + SHA-256 checksums via `/api/v1/admin/releases`.
 
 ### Seeded Development Accounts

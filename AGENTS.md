@@ -32,6 +32,9 @@ Assume another agent is working in this repository unless the user says otherwis
 
 ## 2. Commits and merging
 
+The repository lives on GitLab, and the remote `origin` points there. The remote `github` is the old home:
+do not push to it.
+
 The user has approved this flow in advance. When a task is finished, commit, push and merge it without
 asking and without leaving a manual step for the user.
 
@@ -52,7 +55,8 @@ Leave other changes where they are: do not commit, stash, revert or delete them.
 **Merging into `main`:**
 
 1. Finish the checks in section 4, then `git fetch origin` and `git merge origin/main` into your branch.
-2. Push the branch and wait until `CI passed` succeeds on that exact commit.
+2. Push the branch and wait until `CI passed` succeeds on that exact commit in its GitLab pipeline. Jobs the
+   change does not need are left out of the pipeline; that is not a skipped check.
 3. Run `git push origin HEAD:main`. It only fast-forwards; if it is rejected, `main` has moved, so start
    again from step 1. Never push a commit to `main` that CI has not passed.
 4. Remove your worktree and branch, then fast-forward the main checkout with `git pull --ff-only` if it has

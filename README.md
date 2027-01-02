@@ -1,7 +1,5 @@
 # Erlang Shen
 
-[![CI](https://github.com/NghiaAsi4n/erlangshen/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NghiaAsi4n/erlangshen/actions/workflows/ci.yml)
-
 **Local-First AI Film & Video Creation Platform** — an editorial-grade web platform, distributed microservices control plane, native **Tauri v2** desktop studio, and local **Python / FFmpeg** media engine.
 
 > *Every film already holds its story. Erlang Shen finds it, scripts it, and gives it a voice — without uploading gigabytes of raw footage to the cloud.*
@@ -282,17 +280,19 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 ### Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to any branch:
+[`.gitlab-ci.yml`](.gitlab-ci.yml) runs on GitLab for every push to a branch other than `main`. `main` only ever fast-forwards to a commit that has already passed, so it is not run a second time. Each job runs only when the branch changes files it depends on, which saves the free compute minutes:
 
 | Job | What it proves |
 | :--- | :--- |
 | Node services | Contracts and services build, unit tests pass, no high-severity advisories |
 | Python | AI gateway and local engine tests pass |
 | Web build | The Next.js production build succeeds |
-| Desktop and end-to-end | `verify-e2e.ps1` passes, the desktop UI builds and the Rust shell compiles |
+| Desktop UI | The desktop unit tests pass and its interface builds |
+| Desktop shell (Windows) | The Rust shell compiles on Windows, the platform the app ships for |
+| End-to-end | `verify-e2e.ps1` passes against all services and the local engine |
 | Containers | The Compose stack starts in production mode, is healthy through the gateway, keeps accounts when every container is recreated, exposes no internal port, runs as non-root and has no fixable critical vulnerability |
 
-`CI passed` succeeds only when every job does, so it is the one check to require in branch protection.
+`CI passed` runs last, and only when every job the change needs has succeeded. The container checks live in [`scripts/verify-containers.sh`](scripts/verify-containers.sh).
 
 ---
 

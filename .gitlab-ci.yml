@@ -1,0 +1,235 @@
+# Runs on every push to a branch other than main. main only ever fast-forwards to a commit that has
+# already passed here (see AGENTS.md), so a second run there would only use up compute minutes.
+# The free plan has 400 of those a month: each job runs only when the branch touches its files.
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+
+stages: [test, passed]
+
+default:
+  interruptible: true
+  timeout: 20 minutes
+
+.node:
+  stage: test
+  image: node:22-bookworm
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  before_script:
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - npm run build:contracts
+
+Node services:
+  extends: .node
+  script:
+    - npm run build:services
+    - npm run test:services
+    # apps/web is left out: its open advisories need a major Next.js upgrade
+    - >-
+      npm audit --audit-level=high
+      -w @erlangshen/contracts -w @erlangshen/api-gateway -w @erlangshen/auth-service
+      -w @erlangshen/license-service -w @erlangshen/catalog-service
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - package.json
+          - package-lock.json
+          - tsconfig.base.json
+          - packages/**/*
+          - services/**/*
+
+Web build:
+  extends: .node
+  script:
+    - npm run build:web
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - package.json
+          - package-lock.json
+          - tsconfig.base.json
+          - packages/**/*
+          - apps/web/**/*
+
+Desktop UI:
+  extends: .node
+  script:
+    - npm run test --workspace=@erlangshen/desktop
+    - npm run build:desktop
+  artifacts:
+    paths: [apps/desktop/dist/]
+    expire_in: 1 day
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - package.json
+          - package-lock.json
+          - tsconfig.base.json
+          - packages/**/*
+          - apps/desktop/**/*
+
+# The app ships for Windows, and part of the Rust code only compiles there
+Desktop shell (Windows):
+  stage: test
+  tags: [saas-windows-medium-amd64]
+  timeout: 40 minutes
+  # Tauri embeds the built frontend at compile time
+  needs: ["Desktop UI"]
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR\.cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR\.rustup
+  cache:
+    key:
+      files: [apps/desktop/src-tauri/Cargo.lock]
+      prefix: cargo
+    paths:
+      - .cargo/registry/
+      - apps/desktop/src-tauri/target/
+  script:
+    - $ErrorActionPreference = "Stop"
+    - $ProgressPreference = "SilentlyContinue"
+    - Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe -OutFile rustup-init.exe -UseBasicParsing
+    - .\rustup-init.exe -y --quiet --profile minimal --no-modify-path
+    - if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - '& "$env:CARGO_HOME\bin\cargo.exe" check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml'
+    - exit $LASTEXITCODE
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - apps/desktop/src-tauri/**/*
+
+.python:
+  stage: test
+  image: python:3.12-bookworm
+  variables:
+    PIP_CACHE_DIR: $CI_PROJECT_DIR/.pip
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  cache:
+    paths: [.pip/]
+  script:
+    - cd "$DIR"
+    - pip install -q -r requirements.txt
+    - python -m pytest
+
+Python (ai-gateway-service):
+  extends: .python
+  variables:
+    DIR: services/ai-gateway-service
+  cache:
+    key:
+      files: [services/ai-gateway-service/requirements.txt]
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - services/ai-gateway-service/**/*
+
+Python (local-engine):
+  extends: .python
+  variables:
+    DIR: apps/local-engine
+  cache:
+    key:
+      files: [apps/local-engine/requirements.txt]
+  before_script:
+    # Without FFmpeg the engine's media tests are skipped
+    - apt-get update -qq && apt-get install -yqq --no-install-recommends ffmpeg >/dev/null
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - apps/local-engine/**/*
+
+End-to-end:
+  stage: test
+  image: python:3.12-bookworm
+  variables:
+    NODE_TARBALL: https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
+    NODE_SHA256: d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+    PWSH_TARBALL: https://github.com/PowerShell/PowerShell/releases/download/v7.4.22/powershell-7.4.22-linux-x64.tar.gz
+    PWSH_SHA256: 9de443bef974f219c98a33b0f4096aace7f30b42188f37a1b14c5da7e82c8a6a
+    PIP_CACHE_DIR: $CI_PROJECT_DIR/.pip
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  cache:
+    - key:
+        files: [package-lock.json]
+      paths: [.npm/]
+      policy: pull
+    - key:
+        files: [services/ai-gateway-service/requirements.txt, apps/local-engine/requirements.txt]
+      paths: [.pip/]
+  before_script:
+    - curl -fsSL "$NODE_TARBALL" -o /tmp/node.tar.xz && echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum -c -
+    - curl -fsSL "$PWSH_TARBALL" -o /tmp/pwsh.tar.gz && echo "$PWSH_SHA256  /tmp/pwsh.tar.gz" | sha256sum -c -
+    - tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+    - mkdir /opt/pwsh && tar -xzf /tmp/pwsh.tar.gz -C /opt/pwsh && chmod +x /opt/pwsh/pwsh
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - npm run build:contracts
+    - npm run build:services
+    - pip install -q -r services/ai-gateway-service/requirements.txt -r apps/local-engine/requirements.txt
+  script:
+    - /opt/pwsh/pwsh -NoProfile -File scripts/verify-e2e.ps1
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - package.json
+          - package-lock.json
+          - tsconfig.base.json
+          - packages/**/*
+          - services/**/*
+          - apps/local-engine/**/*
+          - scripts/verify-e2e.ps1
+
+Containers:
+  stage: test
+  image: docker:29.10.2-cli
+  services: [docker:29.10.2-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+  script:
+    # The stack listens on the loopback address of the Docker host, so the checks run in its network
+    - >-
+      docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock
+      -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" docker:29.10.2-cli
+      sh -c "apk add -q --no-cache bash curl jq openssl python3 && bash scripts/verify-containers.sh"
+  rules:
+    - changes:
+        compare_to: refs/heads/main
+        paths:
+          - .gitlab-ci.yml
+          - package.json
+          - package-lock.json
+          - tsconfig.base.json
+          - packages/**/*
+          - docker-compose.yml
+          - infra/**/*
+          - services/**/*
+          - scripts/verify-containers.sh
+          - scripts/verify_persistence.py
+
+# Always there, so that a change no other job covers still gets a pipeline with a result
+CI passed:
+  stage: passed
+  image: alpine:3.22
+  variables:
+    GIT_STRATEGY: none
+  cache: []
+  script:
+    - echo "Every job that this change needs has passed"

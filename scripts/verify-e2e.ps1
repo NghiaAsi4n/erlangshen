@@ -167,7 +167,7 @@ try {
   foreach ($p in $procs) {
     if ($p -and -not $p.HasExited) {
       # /T: version managers such as nvm run the real node as a child process
-      & taskkill.exe /PID $p.Id /T /F | Out-Null
+      if ($env:OS -eq "Windows_NT") { & taskkill.exe /PID $p.Id /T /F | Out-Null } else { Stop-Process -Id $p.Id -Force }
     }
   }
   if (Test-Path $env:ERLANGSHEN_PROJECTS_DIR) { Remove-Item -Recurse -Force $env:ERLANGSHEN_PROJECTS_DIR }

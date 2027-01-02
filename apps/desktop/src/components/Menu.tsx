@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 
 interface MenuProps {
   label: string;
@@ -10,10 +10,12 @@ interface MenuProps {
   /** Extra classes for the popover, such as its width. */
   popoverClassName?: string;
   className?: string;
+  /** Lets submenus stick out of the popover, which then cannot scroll. */
+  hasSubmenus?: boolean;
   children: (close: () => void) => ReactNode;
 }
 
-export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", children }: MenuProps) {
+export function Menu({ label, trigger, triggerClassName, side, align = "left", popoverClassName = "", className = "", hasSubmenus = false, children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -64,8 +66,8 @@ export function Menu({ label, trigger, triggerClassName, side, align = "left", p
       </button>
       {open && (
         <div
-          style={{ maxHeight }}
-          className={`absolute z-50 min-w-[220px] overflow-y-auto rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)] ${
+          style={hasSubmenus ? undefined : { maxHeight }}
+          className={`absolute z-50 min-w-[220px] ${hasSubmenus ? "" : "overflow-y-auto"} rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)] ${
             side === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5"
           } ${align === "left" ? "left-0" : "right-0"} ${popoverClassName}`}
         >
@@ -80,11 +82,13 @@ interface MenuItemProps {
   icon?: LucideIcon;
   label: string;
   hint?: string;
+  /** Short text at the right edge, such as a keyboard shortcut. */
+  trailing?: string;
   checked?: boolean;
   onClick: () => void;
 }
 
-export function MenuItem({ icon: Icon, label, hint, checked, onClick }: MenuItemProps) {
+export function MenuItem({ icon: Icon, label, hint, trailing, checked, onClick }: MenuItemProps) {
   return (
     <button
       type="button"
@@ -97,8 +101,34 @@ export function MenuItem({ icon: Icon, label, hint, checked, onClick }: MenuItem
         <span className="block truncate">{label}</span>
         {hint && <span className="block truncate text-[11.5px] text-faint">{hint}</span>}
       </span>
+      {trailing && <span className="shrink-0 text-[12.5px] text-faint">{trailing}</span>}
       {checked && <Check className="h-4 w-4 shrink-0" />}
     </button>
+  );
+}
+
+/** A row that opens more rows beside it, on hover or click. Needs hasSubmenus on the menu. */
+export function MenuSub({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative" onPointerEnter={() => setOpen(true)} onPointerLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-hover ${open ? "bg-hover" : ""}`}
+      >
+        <Icon className="h-4 w-4 shrink-0 text-muted" />
+        <span className="flex-1">{label}</span>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+      </button>
+      {open && (
+        // The padding keeps the pointer inside while it crosses the gap
+        <div className="absolute top-0 left-full z-50 pl-2">
+          <div className="min-w-[180px] rounded-xl border border-line bg-canvas p-1 shadow-[0_8px_28px_rgba(0,0,0,0.12)]">{children}</div>
+        </div>
+      )}
+    </div>
   );
 }
 

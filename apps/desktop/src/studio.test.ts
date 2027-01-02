@@ -1,9 +1,13 @@
 import { PLAN_ENTITLEMENTS } from "@erlangshen/contracts";
-import { describe, expect, it } from "vitest";
-import { exportRefusal, isOlderVersion, readIntent, sceneDialogue, withUniqueIds } from "./studio";
+import { afterEach, describe, expect, it } from "vitest";
+import { pickGreeting } from "./greeting";
+import { setLang } from "./i18n";
+import { exportRefusal, isOlderVersion, quotaUsage, readIntent, sceneDialogue, withUniqueIds } from "./studio";
 import type { StudioProject } from "./types";
 
 describe("studio", () => {
+  afterEach(() => setLang("vi"));
+
   it("gives each line of dialogue to exactly one scene", () => {
     const lines = [
       { start_ms: 0, end_ms: 2000, text: "Một." },
@@ -22,6 +26,29 @@ describe("studio", () => {
     expect(readIntent("Tạo giọng đọc tiếng Việt cho kịch bản hiện tại")).toBe("voice");
     expect(readIntent("Nhận dạng lời thoại của phim")).toBe("dialogue");
     expect(readIntent("Kể lại phim này thật kịch tính")).toBe("script");
+    // What the quick commands send in English
+    expect(readIntent("Detect the scenes of the source video")).toBe("scenes");
+    expect(readIntent("Recognise the dialogue of the film")).toBe("dialogue");
+    expect(readIntent("Write a 90s recap script in a cinematic style")).toBe("script");
+    expect(readIntent("Create a voiceover for the current script")).toBe("voice");
+  });
+
+  it("shows how much of the month's credits is used and when they return", () => {
+    expect(quotaUsage({ remaining: 88, limit: 100 }, new Date(2027, 0, 2))).toEqual({ percent: 12, resets: "1/2" });
+    expect(quotaUsage({ remaining: 0, limit: 0 }, new Date(2027, 0, 2)).percent).toBe(100);
+    setLang("en");
+    expect(quotaUsage({ remaining: 50, limit: 50 }, new Date(2026, 11, 31))).toEqual({ percent: 0, resets: "Jan 1" });
+    expect(exportRefusal(PLAN_ENTITLEMENTS.free, "720p")).toContain("Upgrade to Plus");
+  });
+
+  it("has an English greeting for every day, hour and weather", () => {
+    const south = [false, true];
+    for (let day = 0; day < 730; day++) {
+      const now = new Date(2027, 0, 1 + day, day % 24);
+      const line = pickGreeting({ now, name: "Nghia", south: south[day % 2], weather: day % 3 ? "rain" : undefined, lang: "en" });
+      expect(line).toMatch(/^Nghia, \S.+[!?]$/);
+      expect(line.replace("Tết", "")).toMatch(/^[\x20-\x7e]+$/);
+    }
   });
 
   it("holds exports to the plan", () => {

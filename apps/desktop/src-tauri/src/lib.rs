@@ -98,23 +98,23 @@ async fn pick_file(window: WebviewWindow, title: &str, kind: &str, extensions: &
 }
 
 #[tauri::command]
-async fn pick_video_file(window: WebviewWindow) -> Option<String> {
-    pick_file(window, "Chọn video nguồn", "Video", &["mp4", "mov", "mkv", "avi", "webm"]).await
+async fn pick_video_file(window: WebviewWindow, title: String) -> Option<String> {
+    pick_file(window, &title, "Video", &["mp4", "mov", "mkv", "avi", "webm"]).await
 }
 
 #[tauri::command]
-async fn pick_subtitle_file(window: WebviewWindow) -> Option<String> {
-    pick_file(window, "Chọn phụ đề", "Phụ đề", &["srt", "vtt"]).await
+async fn pick_subtitle_file(window: WebviewWindow, title: String) -> Option<String> {
+    pick_file(window, &title, "SRT, VTT", &["srt", "vtt"]).await
 }
 
 #[tauri::command]
-async fn pick_save_path(window: WebviewWindow, default_name: String) -> Option<String> {
+async fn pick_save_path(window: WebviewWindow, title: String, default_name: String) -> Option<String> {
     let _turn = DialogTurn::take()?;
     let dialog = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .set_title("Chọn nơi lưu video")
+        .set_title(title)
         .set_file_name(default_name)
-        .add_filter("Video MP4", &["mp4"]);
+        .add_filter("MP4", &["mp4"]);
     dialog.save_file().await.map(path_text)
 }
 

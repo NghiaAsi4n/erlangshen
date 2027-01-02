@@ -3,6 +3,7 @@ import { APP_VERSION, PLAN_ENTITLEMENTS, type LangCode, type PlanEntitlements, t
 import { Film, WifiOff } from "lucide-react";
 import type { ChatActions } from "./components/ChatMenu";
 import { Composer } from "./components/Composer";
+import weaponMark from "./assets/weapon-mark.svg";
 import { ErlangMark } from "./components/ErlangMark";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FeedbackDialog, type FeedbackCategory } from "./components/FeedbackDialog";
@@ -1349,8 +1350,9 @@ export function App() {
               <div className="relative w-full max-w-[680px]">
                 {/* The greeting stays centred; the hound has the free space to its right */}
                 <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)] [@media(max-height:260px)]:hidden">
-                  <h1 className="col-start-2 max-w-[430px] pb-6 text-center font-serif text-[34px] leading-tight tracking-[-0.02em] text-balance">
-                    {greeting}
+                  <h1 className="col-start-2 flex items-center gap-3 pb-6 font-serif text-[34px] leading-tight tracking-[-0.02em]">
+                    <img src={weaponMark} alt="" className="h-11 w-11 shrink-0" />
+                    <span className="text-balance">{greeting}</span>
                   </h1>
                   <Hound />
                 </div>

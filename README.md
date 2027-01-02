@@ -280,7 +280,7 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 ### Continuous integration
 
-[`.gitlab-ci.yml`](.gitlab-ci.yml) runs on GitLab for every push to a branch other than `main`. `main` only ever fast-forwards to a commit that has already passed, so it is not run a second time. Each job runs only when the branch changes files it depends on, which saves the free compute minutes:
+[`.gitlab-ci.yml`](.gitlab-ci.yml) runs on GitLab for every push to a branch other than `main`. `main` only ever fast-forwards to a commit that has already passed, so it is not run a second time. Each job runs only when the branch changes files it depends on, which keeps the runner free:
 
 | Job | What it proves |
 | :--- | :--- |
@@ -294,7 +294,13 @@ If a stack is already running, add `-PortOffset 10000` to test beside it.
 
 `CI passed` runs last, and only when every job the change needs has succeeded. The container checks live in [`scripts/verify-containers.sh`](scripts/verify-containers.sh).
 
-The pipeline has not run on GitLab yet: GitLab starts jobs on its free runners only after the account owner has verified their identity. Until then the same checks are run locally before a merge.
+Jobs run on a self-hosted GitLab Runner on a Windows machine: Linux jobs in Docker, the Rust check directly in PowerShell. To set one up, install Docker Desktop, Rust and [`glab`](https://gitlab.com/gitlab-org/cli), sign in with `glab auth login`, then run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-gitlab-runner.ps1
+```
+
+The script registers the runner for this project only, turns off GitLab's shared runners for it and starts the runner whenever you sign in to Windows. Jobs wait while that machine or Docker Desktop is off.
 
 ---
 

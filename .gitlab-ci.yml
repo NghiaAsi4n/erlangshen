@@ -1,6 +1,7 @@
 # Runs on every push to a branch other than main. main only ever fast-forwards to a commit that has
-# already passed here (see AGENTS.md), so a second run there would only use up compute minutes.
-# The free plan has 400 of those a month: each job runs only when the branch touches its files.
+# already passed here (see AGENTS.md), so it does not run a second time there.
+# Jobs run on our own runner (scripts/setup-gitlab-runner.ps1), one developer machine: to keep it free for
+# other work, each job runs only when the branch touches its files.
 workflow:
   auto_cancel:
     on_new_commit: interruptible
@@ -82,28 +83,15 @@ Desktop UI:
 # The app ships for Windows, and part of the Rust code only compiles there
 Desktop shell (Windows):
   stage: test
-  tags: [saas-windows-medium-amd64]
+  tags: [windows]
   timeout: 40 minutes
   # Tauri embeds the built frontend at compile time
   needs: ["Desktop UI"]
   variables:
-    CARGO_HOME: $CI_PROJECT_DIR\.cargo
-    RUSTUP_HOME: $CI_PROJECT_DIR\.rustup
-  cache:
-    key:
-      files: [apps/desktop/src-tauri/Cargo.lock]
-      prefix: cargo
-    paths:
-      - .cargo/registry/
-      - apps/desktop/src-tauri/target/
+    # The runner keeps its checkout, so compiled crates survive until the next run
+    GIT_CLEAN_FLAGS: -ffdx -e target/
   script:
-    - $ErrorActionPreference = "Stop"
-    - $ProgressPreference = "SilentlyContinue"
-    - Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe -OutFile rustup-init.exe -UseBasicParsing
-    - .\rustup-init.exe -y --quiet --profile minimal --no-modify-path
-    - if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    - '& "$env:CARGO_HOME\bin\cargo.exe" check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml'
-    - exit $LASTEXITCODE
+    - cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
   rules:
     - changes:
         compare_to: refs/heads/main

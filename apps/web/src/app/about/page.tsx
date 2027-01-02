@@ -40,8 +40,8 @@ export default function AboutPage() {
       date: "2026 Q4 — NOW",
       title: t("Phát hành tích hợp v0.1.0", "v0.1.0 Integrated Release"),
       desc: t(
-        "Nhập YouTube URL (yt-dlp), sinh kịch bản Muse/Gemini/OpenAI, giọng đọc Vbee & Edge-TTS, thanh toán VietQR và stream tiến độ export SSE.",
-        "YouTube metadata ingest (yt-dlp), Muse/Gemini/OpenAI scripting, Vbee & Edge-TTS narration, VietQR checkout orders, and SSE export progress streaming.",
+        "Nhập YouTube URL (yt-dlp), sinh kịch bản Gemini/OpenAI, giọng đọc Vbee & Edge-TTS, thanh toán VietQR và stream tiến độ export SSE.",
+        "YouTube metadata ingest (yt-dlp), Gemini/OpenAI scripting, Vbee & Edge-TTS narration, VietQR checkout orders, and SSE export progress streaming.",
       ),
     },
   ];

@@ -13,17 +13,22 @@ import {
   Scissors,
   Sparkles,
 } from "lucide-react";
+import { t } from "../i18n";
 import type { ArtifactTab, EngineCapabilities, ProjectChat, StudioProject } from "../types";
 import { Menu, MenuDivider, MenuHeading, MenuItem } from "./Menu";
 
 type Tone = NonNullable<ProjectChat["tone"]>;
 
-export const TONE_LABELS: Record<Tone, string> = {
-  cinematic: "Điện ảnh",
-  dramatic: "Kịch tính",
-  documentary: "Tài liệu",
-  "fast-paced": "Nhịp nhanh",
-};
+const TONES: Tone[] = ["cinematic", "dramatic", "documentary", "fast-paced"];
+
+export function toneLabel(tone: Tone): string {
+  return {
+    cinematic: t("Điện ảnh", "Cinematic"),
+    dramatic: t("Kịch tính", "Dramatic"),
+    documentary: t("Tài liệu", "Documentary"),
+    "fast-paced": t("Nhịp nhanh", "Fast-paced"),
+  }[tone];
+}
 const DURATIONS = [60, 90, 180, 300];
 const PILL = "flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] text-ink hover:bg-hover";
 
@@ -116,7 +121,7 @@ export function Composer({
         />
         <div className="mt-1 flex items-center gap-1">
           <Menu
-            label="Đính kèm và lệnh nhanh"
+            label={t("Đính kèm và lệnh nhanh", "Attachments and quick commands")}
             trigger={<Plus className="h-[18px] w-[18px]" />}
             triggerClassName="flex h-8 w-8 items-center justify-center rounded-lg text-ink hover:bg-hover"
             side={menuSide}
@@ -124,14 +129,14 @@ export function Composer({
           >
             {(close) => (
               <>
-                <MenuItem icon={FolderOpen} label="Chọn video nguồn" onClick={() => { close(); onPickVideo(); }} />
-                <MenuItem icon={Link2} label="Thêm từ YouTube" onClick={() => { close(); onOpenStudio("scenes"); }} />
+                <MenuItem icon={FolderOpen} label={t("Chọn video nguồn", "Choose a source video")} onClick={() => { close(); onPickVideo(); }} />
+                <MenuItem icon={Link2} label={t("Thêm từ YouTube", "Add from YouTube")} onClick={() => { close(); onOpenStudio("scenes"); }} />
                 <MenuDivider />
-                <MenuItem icon={Layers} label="Tách cảnh tự động" onClick={() => { close(); onSend("Phân tích và tách cảnh tự động cho video nguồn"); }} />
-                <MenuItem icon={Captions} label="Nghe lời thoại của phim" onClick={() => { close(); onSend("Nhận dạng lời thoại của phim"); }} />
-                <MenuItem icon={Sparkles} label={`Viết kịch bản tóm tắt ${duration}s`} onClick={() => { close(); onSend(`Viết kịch bản tóm tắt ${duration}s phong cách ${TONE_LABELS[tone].toLowerCase()}`); }} />
-                <MenuItem icon={Mic} label="Tạo giọng đọc" onClick={() => { close(); onSend("Tạo giọng đọc tiếng Việt cho kịch bản hiện tại"); }} />
-                <MenuItem icon={Scissors} label="Mở timeline và xuất video" onClick={() => { close(); onOpenStudio("timeline"); }} />
+                <MenuItem icon={Layers} label={t("Tách cảnh tự động", "Detect scenes")} onClick={() => { close(); onSend(t("Phân tích và tách cảnh tự động cho video nguồn", "Detect the scenes of the source video")); }} />
+                <MenuItem icon={Captions} label={t("Nghe lời thoại của phim", "Listen to the dialogue")} onClick={() => { close(); onSend(t("Nhận dạng lời thoại của phim", "Recognise the dialogue of the film")); }} />
+                <MenuItem icon={Sparkles} label={t(`Viết kịch bản tóm tắt ${duration}s`, `Write a ${duration}s recap script`)} onClick={() => { close(); onSend(t(`Viết kịch bản tóm tắt ${duration}s phong cách ${toneLabel(tone).toLowerCase()}`, `Write a ${duration}s recap script in a ${toneLabel(tone).toLowerCase()} style`)); }} />
+                <MenuItem icon={Mic} label={t("Tạo giọng đọc", "Create a voiceover")} onClick={() => { close(); onSend(t("Tạo giọng đọc tiếng Việt cho kịch bản hiện tại", "Create a voiceover for the current script")); }} />
+                <MenuItem icon={Scissors} label={t("Mở timeline và xuất video", "Open the timeline and export")} onClick={() => { close(); onOpenStudio("timeline"); }} />
               </>
             )}
           </Menu>
@@ -148,8 +153,8 @@ export function Composer({
           <span className="flex-1" />
           <button
             type="button"
-            title="Giọng đọc"
-            aria-label="Giọng đọc"
+            title={t("Giọng đọc", "Voiceover")}
+            aria-label={t("Giọng đọc", "Voiceover")}
             onClick={() => onOpenStudio("voice")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink hover:bg-hover"
           >
@@ -157,8 +162,8 @@ export function Composer({
           </button>
           <button
             type="button"
-            title="Gửi"
-            aria-label="Gửi"
+            title={t("Gửi", "Send")}
+            aria-label={t("Gửi", "Send")}
             disabled={!prompt.trim() || sending}
             onClick={() => onSend()}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink text-white hover:bg-ink/85 disabled:bg-active disabled:text-faint"
@@ -170,7 +175,7 @@ export function Composer({
 
       <div className="mt-2 flex items-center gap-1 px-1">
         <Menu
-          label="Chọn dự án"
+          label={t("Chọn dự án", "Choose a project")}
           className="min-w-0"
           trigger={
             <>
@@ -190,7 +195,7 @@ export function Composer({
         </Menu>
 
         <Menu
-          label="Trạng thái Local Engine"
+          label={t("Trạng thái Local Engine", "Local Engine status")}
           className="shrink-0"
           trigger={
             <>
@@ -205,22 +210,22 @@ export function Composer({
         >
           {() => (
             <>
-              <MenuHeading>Local Engine · {engine.online ? "đang chạy" : "chưa kết nối"}</MenuHeading>
+              <MenuHeading>Local Engine · {engine.online ? t("đang chạy", "running") : t("chưa kết nối", "not connected")}</MenuHeading>
               {engine.online && (
                 <div className="space-y-1 px-2.5 pb-1.5 text-[13px]">
-                  {tools.map((t) => (
-                    <div key={t.label} className="flex justify-between gap-4">
-                      <span>{t.label}</span>
-                      <span className={t.ready ? "text-emerald-700" : "text-faint"}>{t.ready ? "Sẵn sàng" : "Chưa có"}</span>
+                  {tools.map((tool) => (
+                    <div key={tool.label} className="flex justify-between gap-4">
+                      <span>{tool.label}</span>
+                      <span className={tool.ready ? "text-emerald-700" : "text-faint"}>{tool.ready ? t("Sẵn sàng", "Ready") : t("Chưa có", "Missing")}</span>
                     </div>
                   ))}
                   <div className="flex justify-between gap-4">
-                    <span>Bộ mã hoá</span>
+                    <span>{t("Bộ mã hoá", "Encoder")}</span>
                     <span className="font-mono text-[12px] text-muted">{engine.recommendedEncoder}</span>
                   </div>
                 </div>
               )}
-              <MenuItem icon={RefreshCw} label="Kiểm tra lại" onClick={onRefreshEngine} />
+              <MenuItem icon={RefreshCw} label={t("Kiểm tra lại", "Check again")} onClick={onRefreshEngine} />
             </>
           )}
         </Menu>
@@ -228,11 +233,11 @@ export function Composer({
         <span className="flex-1" />
 
         <Menu
-          label="Phong cách, ngôn ngữ và thời lượng"
+          label={t("Phong cách, ngôn ngữ và thời lượng", "Style, language and length")}
           className="shrink-0"
           trigger={
             <>
-              <span>{TONE_LABELS[tone]}</span>
+              <span>{toneLabel(tone)}</span>
               <span className="text-faint">{duration}s</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
             </>
@@ -244,19 +249,19 @@ export function Composer({
         >
           {() => (
             <>
-              <MenuHeading>Phong cách</MenuHeading>
+              <MenuHeading>{t("Phong cách", "Style")}</MenuHeading>
               <Segments
-                options={(Object.keys(TONE_LABELS) as Tone[]).map((value) => ({ value, label: TONE_LABELS[value] }))}
+                options={TONES.map((value) => ({ value, label: toneLabel(value) }))}
                 value={tone}
                 onChange={(value) => onChangeChat({ tone: value })}
               />
-              <MenuHeading>Ngôn ngữ kịch bản</MenuHeading>
+              <MenuHeading>{t("Ngôn ngữ kịch bản", "Script language")}</MenuHeading>
               <Segments
-                options={[{ value: "vi" as const, label: "Tiếng Việt" }, { value: "en" as const, label: "Tiếng Anh" }]}
+                options={[{ value: "vi" as const, label: t("Tiếng Việt", "Vietnamese") }, { value: "en" as const, label: t("Tiếng Anh", "English") }]}
                 value={language}
                 onChange={(value) => onChangeChat({ language: value })}
               />
-              <MenuHeading>Thời lượng</MenuHeading>
+              <MenuHeading>{t("Thời lượng", "Length")}</MenuHeading>
               <Segments
                 options={DURATIONS.map((value) => ({ value, label: `${value}s` }))}
                 value={duration}

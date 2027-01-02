@@ -14,6 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { t } from "../i18n";
 import { Menu, MenuDivider, MenuItem } from "./Menu";
 
 const IS_TAURI = "__TAURI_INTERNALS__" in window;
@@ -41,12 +42,12 @@ function WindowControls() {
   const button = "flex h-full w-11 items-center justify-center text-ink hover:bg-hover";
   return (
     <div className="flex h-full">
-      <button type="button" aria-label="Thu nhỏ" className={button} onClick={() => appWindow().then((w) => w.minimize())}>
+      <button type="button" aria-label={t("Thu nhỏ", "Minimize")} className={button} onClick={() => appWindow().then((w) => w.minimize())}>
         <Minus className="h-4 w-4" strokeWidth={1.5} />
       </button>
       <button
         type="button"
-        aria-label={maximized ? "Khôi phục" : "Phóng to"}
+        aria-label={maximized ? t("Khôi phục", "Restore") : t("Phóng to", "Maximize")}
         className={button}
         onClick={() => appWindow().then((w) => w.toggleMaximize())}
       >
@@ -54,7 +55,7 @@ function WindowControls() {
       </button>
       <button
         type="button"
-        aria-label="Đóng"
+        aria-label={t("Đóng", "Close")}
         className="flex h-full w-11 items-center justify-center text-ink hover:bg-[#c42b1c] hover:text-white"
         onClick={() => appWindow().then((w) => w.close())}
       >
@@ -104,21 +105,21 @@ export function TitleBar({
         <Menu label="Menu" trigger={<MenuIcon className="h-4 w-4" />} triggerClassName={ICON_BUTTON} side="bottom">
           {(close) => (
             <>
-              <MenuItem icon={Plus} label="Phiên mới" onClick={() => { close(); onNewChat(); }} />
-              <MenuItem icon={FolderPlus} label="Dự án mới" onClick={() => { close(); onNewProject(); }} />
+              <MenuItem icon={Plus} label={t("Phiên mới", "New session")} onClick={() => { close(); onNewChat(); }} />
+              <MenuItem icon={FolderPlus} label={t("Dự án mới", "New project")} onClick={() => { close(); onNewProject(); }} />
               <MenuDivider />
-              <MenuItem icon={Upload} label="Nhập .esproj" onClick={() => { close(); onImport(); }} />
-              <MenuItem icon={Download} label="Xuất .esproj" onClick={() => { close(); onExport(); }} />
+              <MenuItem icon={Upload} label={t("Nhập .esproj", "Import .esproj")} onClick={() => { close(); onImport(); }} />
+              <MenuItem icon={Download} label={t("Xuất .esproj", "Export .esproj")} onClick={() => { close(); onExport(); }} />
             </>
           )}
         </Menu>
-        <button type="button" title="Ẩn/hiện thanh bên" aria-label="Ẩn/hiện thanh bên" aria-pressed={sidebarOpen} onClick={onToggleSidebar} className={ICON_BUTTON}>
+        <button type="button" title={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-label={t("Ẩn/hiện thanh bên", "Toggle sidebar")} aria-pressed={sidebarOpen} onClick={onToggleSidebar} className={ICON_BUTTON}>
           <PanelLeft className="h-4 w-4" />
         </button>
-        <button type="button" title="Phiên trước" aria-label="Phiên trước" disabled={!canGoBack} onClick={onBack} className={ICON_BUTTON}>
+        <button type="button" title={t("Phiên trước", "Previous session")} aria-label={t("Phiên trước", "Previous session")} disabled={!canGoBack} onClick={onBack} className={ICON_BUTTON}>
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <button type="button" title="Phiên sau" aria-label="Phiên sau" disabled={!canGoForward} onClick={onForward} className={ICON_BUTTON}>
+        <button type="button" title={t("Phiên sau", "Next session")} aria-label={t("Phiên sau", "Next session")} disabled={!canGoForward} onClick={onForward} className={ICON_BUTTON}>
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
@@ -129,8 +130,8 @@ export function TitleBar({
 
       <button
         type="button"
-        title="Ẩn/hiện Studio"
-        aria-label="Ẩn/hiện Studio"
+        title={t("Ẩn/hiện Studio", "Toggle Studio")}
+        aria-label={t("Ẩn/hiện Studio", "Toggle Studio")}
         aria-pressed={studioOpen}
         onClick={() => onSetStudioOpen(!studioOpen)}
         className={`${ICON_BUTTON} mx-1.5`}

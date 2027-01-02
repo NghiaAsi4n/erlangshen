@@ -25,6 +25,7 @@ import type {
 } from "../types";
 import type { PlanEntitlements } from "@erlangshen/contracts";
 import type { DialogueLine } from "../types";
+import { t } from "../i18n";
 import { exportRefusal, sceneDialogue } from "../studio";
 
 interface StudioArtifactPanelProps {
@@ -172,9 +173,9 @@ export function StudioArtifactPanel({
   onRedo,
 }: StudioArtifactPanelProps) {
   const TABS: Array<{ id: ArtifactTab; label: string; icon: typeof Layers }> = [
-    { id: "scenes", label: "Cảnh", icon: Layers },
-    { id: "script", label: "Kịch bản", icon: Sparkles },
-    { id: "voice", label: "Giọng đọc", icon: Mic },
+    { id: "scenes", label: t("Cảnh", "Scenes"), icon: Layers },
+    { id: "script", label: t("Kịch bản", "Script"), icon: Sparkles },
+    { id: "voice", label: t("Giọng đọc", "Voice"), icon: Mic },
     { id: "timeline", label: "Timeline", icon: Scissors },
   ];
 
@@ -197,7 +198,7 @@ export function StudioArtifactPanel({
             type="button"
             disabled={!canUndo}
             onClick={onUndo}
-            title="Hoàn tác (Ctrl+Z)"
+            title={t("Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)")}
             className="rounded-md p-1 text-muted hover:bg-hover hover:text-ink disabled:opacity-30"
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -206,7 +207,7 @@ export function StudioArtifactPanel({
             type="button"
             disabled={!canRedo}
             onClick={onRedo}
-            title="Làm lại (Ctrl+Shift+Z)"
+            title={t("Làm lại (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}
             className="rounded-md p-1 text-muted hover:bg-hover hover:text-ink disabled:opacity-30"
           >
             <Redo2 className="h-3.5 w-3.5" />
@@ -214,7 +215,7 @@ export function StudioArtifactPanel({
           <button
             type="button"
             onClick={onClose}
-            title="Đóng Studio"
+            title={t("Đóng Studio", "Close Studio")}
             className="rounded-md p-1 text-muted transition hover:bg-hover hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -224,14 +225,14 @@ export function StudioArtifactPanel({
 
       {/* Segmented Tab Strip */}
       <div className="flex gap-1 border-b border-line bg-canvas p-2">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = t.id === tab;
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          const active = item.id === tab;
           return (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
-              onClick={() => onChangeTab(t.id)}
+              onClick={() => onChangeTab(item.id)}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-[12px] font-medium transition ${
                 active
                   ? "bg-active text-ink"
@@ -239,7 +240,7 @@ export function StudioArtifactPanel({
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
-              <span>{t.label}</span>
+              <span>{item.label}</span>
             </button>
           );
         })}
@@ -261,17 +262,17 @@ export function StudioArtifactPanel({
                 <input
                   value={videoPath}
                   onChange={(e) => onChangeVideoPath(e.target.value)}
-                  placeholder="Đường dẫn file video cục bộ (.mp4/.mov/.mkv)"
+                  placeholder={t("Đường dẫn file video cục bộ (.mp4/.mov/.mkv)", "Path to a local video file (.mp4/.mov/.mkv)")}
                   className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink outline-none"
                 />
                 <button
                   type="button"
                   onClick={onPickVideoFile}
-                  title="Chọn file video"
+                  title={t("Chọn file video", "Choose a video file")}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-hover px-2.5 py-1.5 text-[11px] text-ink hover:bg-hover"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-muted" />
-                  Chọn file
+                  {t("Chọn file", "Browse")}
                 </button>
               </div>
 
@@ -290,13 +291,13 @@ export function StudioArtifactPanel({
                   onClick={onIngestYoutube}
                   className="disabled:opacity-40 shrink-0 rounded-md border border-ink/25 bg-hover px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-active"
                 >
-                  Tải về
+                  {t("Tải về", "Download")}
                 </button>
               </div>
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <label className="flex flex-1 items-center gap-2 text-[11px] text-muted">
-                  <span>Ngưỡng: {sceneThreshold.toFixed(2)}</span>
+                  <span>{t("Ngưỡng", "Threshold")}: {sceneThreshold.toFixed(2)}</span>
                   <input
                     type="range"
                     min="0.05"
@@ -313,15 +314,15 @@ export function StudioArtifactPanel({
                   onClick={onDetectScenes}
                   className="disabled:opacity-40 rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
                 >
-                  Tách cảnh
+                  {t("Tách cảnh", "Detect scenes")}
                 </button>
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-canvas p-3 text-[11.5px] text-muted">
               <span>
-                Lời thoại:{" "}
-                {dialogue ? (dialogue.length ? `${dialogue.length} câu` : "phim không có lời thoại") : "chưa có"}
+                {t("Lời thoại", "Dialogue")}:{" "}
+                {dialogue ? (dialogue.length ? t(`${dialogue.length} câu`, `${dialogue.length} lines`) : t("phim không có lời thoại", "the film has no dialogue")) : t("chưa có", "none yet")}
               </span>
               <span className="flex gap-1.5">
                 <button
@@ -330,30 +331,30 @@ export function StudioArtifactPanel({
                   onClick={onImportSubtitles}
                   className="rounded-md border border-line px-2.5 py-1 text-[11px] text-ink hover:bg-hover disabled:opacity-40"
                 >
-                  Nhập phụ đề
+                  {t("Nhập phụ đề", "Import subtitles")}
                 </button>
                 <button
                   type="button"
                   disabled={busy || !videoPath}
                   onClick={onRecognizeDialogue}
-                  title="Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB."
+                  title={t("Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB.", "Runs on this computer. The first time, it downloads a recogniser of about 500 MB.")}
                   className="rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-white hover:bg-ink/85 disabled:opacity-40"
                 >
-                  Nghe lời thoại
+                  {t("Nghe lời thoại", "Listen to dialogue")}
                 </button>
               </span>
             </div>
 
             <div className="flex items-center justify-between text-[11.5px] text-muted">
               <span>
-                {selectedScenes.length}/{scenes.length} cảnh đã chọn · {totalDurationSec.toFixed(1)}s
+                {selectedScenes.length}/{scenes.length} {t("cảnh đã chọn", "scenes selected")} · {totalDurationSec.toFixed(1)}s
               </span>
               <button
                 type="button"
                 onClick={onAddScene}
                 className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-ink hover:bg-hover"
               >
-                <Plus className="h-3 w-3" /> Thêm cảnh
+                <Plus className="h-3 w-3" /> {t("Thêm cảnh", "Add scene")}
               </button>
             </div>
 
@@ -376,7 +377,7 @@ export function StudioArtifactPanel({
                         className="accent-ink"
                       />
                       <span className="font-mono text-[11px] font-semibold text-ink">
-                        Cảnh {String(sc.index).padStart(2, "0")}
+                        {t("Cảnh", "Scene")} {String(sc.index).padStart(2, "0")}
                       </span>
                     </label>
                     <div className="flex items-center gap-1">
@@ -387,7 +388,7 @@ export function StudioArtifactPanel({
                         type="button"
                         disabled={i === 0}
                         onClick={() => onMoveScene(sc.index, -1)}
-                        aria-label={`Đưa cảnh ${sc.index} lên`}
+                        aria-label={t(`Đưa cảnh ${sc.index} lên`, `Move scene ${sc.index} up`)}
                         className="rounded p-0.5 text-muted hover:bg-hover disabled:opacity-30"
                       >
                         <ArrowUp className="h-3 w-3" />
@@ -396,7 +397,7 @@ export function StudioArtifactPanel({
                         type="button"
                         disabled={i === scenes.length - 1}
                         onClick={() => onMoveScene(sc.index, 1)}
-                        aria-label={`Đưa cảnh ${sc.index} xuống`}
+                        aria-label={t(`Đưa cảnh ${sc.index} xuống`, `Move scene ${sc.index} down`)}
                         className="rounded p-0.5 text-muted hover:bg-hover disabled:opacity-30"
                       >
                         <ArrowDown className="h-3 w-3" />
@@ -404,7 +405,7 @@ export function StudioArtifactPanel({
                       <button
                         type="button"
                         onClick={() => onRemoveScene(sc.index)}
-                        aria-label={`Xoá cảnh ${sc.index}`}
+                        aria-label={t(`Xoá cảnh ${sc.index}`, `Delete scene ${sc.index}`)}
                         className="rounded p-0.5 text-muted hover:text-danger"
                       >
                         <Trash2 className="h-3 w-3" />
@@ -421,7 +422,7 @@ export function StudioArtifactPanel({
                     <input
                       value={sc.summary}
                       onChange={(e) => onUpdateSceneSummary(sc.index, e.target.value)}
-                      aria-label={`Ghi chú cảnh ${sc.index}`}
+                      aria-label={t(`Ghi chú cảnh ${sc.index}`, `Note for scene ${sc.index}`)}
                       className="min-w-0 flex-1 rounded border border-transparent bg-rail px-2 py-1 text-[12.5px] text-ink outline-none focus:border-ink/40"
                     />
                   </div>
@@ -442,18 +443,18 @@ export function StudioArtifactPanel({
                 onChange={(e) => onChangeTone(e.target.value as typeof tone)}
                 className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink outline-none"
               >
-                <option value="cinematic">Phong cách: Điện ảnh</option>
-                <option value="dramatic">Phong cách: Kịch tính</option>
-                <option value="documentary">Phong cách: Tài liệu</option>
-                <option value="fast-paced">Phong cách: Nhịp nhanh</option>
+                <option value="cinematic">{t("Phong cách: Điện ảnh", "Style: Cinematic")}</option>
+                <option value="dramatic">{t("Phong cách: Kịch tính", "Style: Dramatic")}</option>
+                <option value="documentary">{t("Phong cách: Tài liệu", "Style: Documentary")}</option>
+                <option value="fast-paced">{t("Phong cách: Nhịp nhanh", "Style: Fast-paced")}</option>
               </select>
               <select
                 value={language}
                 onChange={(e) => onChangeLanguage(e.target.value as typeof language)}
                 className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink outline-none"
               >
-                <option value="vi">Ngôn ngữ: Tiếng Việt</option>
-                <option value="en">Ngôn ngữ: Tiếng Anh</option>
+                <option value="vi">{t("Ngôn ngữ: Tiếng Việt", "Language: Vietnamese")}</option>
+                <option value="en">{t("Ngôn ngữ: Tiếng Anh", "Language: English")}</option>
               </select>
             </div>
 
@@ -463,7 +464,7 @@ export function StudioArtifactPanel({
                 onChange={(e) => onChangePreset(e.target.value)}
                 className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-ink outline-none"
               >
-                <option value="">Không dùng preset</option>
+                <option value="">{t("Không dùng preset", "No preset")}</option>
                 {presets.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.code} · {p.name} ({p.default_tempo}x)
@@ -474,7 +475,7 @@ export function StudioArtifactPanel({
 
             <div className="flex items-center justify-between gap-3 text-[11.5px] text-muted">
               <label className="flex flex-1 items-center gap-2">
-                <span>Thời lượng: {targetDurationSec}s</span>
+                <span>{t("Thời lượng", "Length")}: {targetDurationSec}s</span>
                 <input
                   type="range"
                   min="30"
@@ -491,7 +492,7 @@ export function StudioArtifactPanel({
                 onClick={onGenerateScript}
                 className="disabled:opacity-40 rounded-md bg-ink px-3 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
               >
-                Viết kịch bản
+                {t("Viết kịch bản", "Write script")}
               </button>
             </div>
 
@@ -499,12 +500,12 @@ export function StudioArtifactPanel({
               value={scriptText}
               onChange={(e) => onChangeScript(e.target.value)}
               rows={16}
-              placeholder="Kịch bản AI sẽ xuất hiện tại đây..."
+              placeholder={t("Kịch bản AI sẽ xuất hiện tại đây...", "The AI script will appear here...")}
               className="flex-1 resize-none rounded-xl border border-line bg-canvas p-3.5 text-[13px] leading-relaxed text-ink outline-none focus:border-ink/40"
             />
             <div className="flex justify-between font-mono text-[10.5px] text-faint">
-              <span>{wordCount} từ · {selectedScenes.length} cảnh</span>
-              <span>Thời gian đọc: ~{estReadSec}s @ {voiceSpeed.toFixed(2)}x</span>
+              <span>{wordCount} {t("từ", "words")} · {selectedScenes.length} {t("cảnh", "scenes")}</span>
+              <span>{t("Thời gian đọc", "Reading time")}: ~{estReadSec}s @ {voiceSpeed.toFixed(2)}x</span>
             </div>
           </div>
         )}
@@ -512,7 +513,7 @@ export function StudioArtifactPanel({
         {tab === "voice" && (
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-[12px] text-muted">Giọng đọc</label>
+              <label className="mb-1.5 block text-[12px] text-muted">{t("Giọng đọc", "Voice")}</label>
               <select
                 value={voiceId}
                 onChange={(e) => {
@@ -531,7 +532,7 @@ export function StudioArtifactPanel({
 
             <div>
               <label className="mb-1 flex justify-between text-[12px] text-muted">
-                <span>Tốc độ đọc</span>
+                <span>{t("Tốc độ đọc", "Reading speed")}</span>
                 <span className="font-mono text-ink">{voiceSpeed.toFixed(2)}x</span>
               </label>
               <input
@@ -552,7 +553,7 @@ export function StudioArtifactPanel({
               className="disabled:opacity-40 inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-[12.5px] font-medium text-white hover:bg-ink/85"
             >
               <Play className="h-3.5 w-3.5" />
-              Tổng hợp giọng đọc ({voiceProvider})
+              {t("Tạo giọng đọc", "Create voiceover")} ({voiceProvider})
             </button>
 
             {voiceStatus && (
@@ -563,7 +564,7 @@ export function StudioArtifactPanel({
 
             {voiceAudioUrl && (
               <div className="rounded-xl border border-line bg-canvas p-3">
-                <div className="mb-2 text-[11px] text-muted">Nghe thử</div>
+                <div className="mb-2 text-[11px] text-muted">{t("Nghe thử", "Listen")}</div>
                 <audio controls src={voiceAudioUrl} className="w-full h-9" />
               </div>
             )}
@@ -575,7 +576,7 @@ export function StudioArtifactPanel({
             <div className="rounded-xl border border-line bg-canvas p-3">
               <div className="mb-2 flex items-center justify-between text-[11px] text-muted">
                 <span>V1 · Video ({selectedScenes.length} clips · {totalDurationSec.toFixed(1)}s)</span>
-                <span className="font-mono">{ffmpegReady ? recommendedEncoder : "Chưa có FFmpeg"}</span>
+                <span className="font-mono">{ffmpegReady ? recommendedEncoder : t("Chưa có FFmpeg", "FFmpeg missing")}</span>
               </div>
               <div className="flex gap-1.5 overflow-x-auto pb-2">
                 {selectedScenes.map((s, idx) => (
@@ -611,9 +612,9 @@ export function StudioArtifactPanel({
                 ))}
               </div>
 
-              <div className="mt-3 mb-1.5 text-[11px] text-muted">A1 · Giọng đọc</div>
+              <div className="mt-3 mb-1.5 text-[11px] text-muted">A1 · {t("Giọng đọc", "Voiceover")}</div>
               <div className="flex h-8 items-center rounded-lg border border-line bg-rail px-3 font-mono text-[10.5px] text-muted">
-                {narrationMs !== null ? `Giọng đọc · ${(narrationMs / 1000).toFixed(1)}s` : "Chưa tạo giọng đọc"}
+                {narrationMs !== null ? t(`Giọng đọc · ${(narrationMs / 1000).toFixed(1)}s`, `Voiceover · ${(narrationMs / 1000).toFixed(1)}s`) : t("Chưa tạo giọng đọc", "No voiceover yet")}
               </div>
             </div>
 
@@ -621,7 +622,7 @@ export function StudioArtifactPanel({
             <div className="space-y-3 rounded-xl border border-line bg-canvas p-3">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] text-muted">Độ phân giải</label>
+                  <label className="mb-1 block text-[11px] text-muted">{t("Độ phân giải", "Resolution")}</label>
                   <select
                     value={exportSettings.resolution}
                     onChange={(e) => onChangeExportSettings({ resolution: e.target.value as ExportSettings["resolution"] })}
@@ -640,14 +641,14 @@ export function StudioArtifactPanel({
                       onChange={(e) => onChangeExportSettings({ audioDucking: e.target.checked })}
                       className="accent-ink"
                     />
-                    <span>Giảm nhạc nền khi đọc</span>
+                    <span>{t("Giảm nhạc nền khi đọc", "Lower music under the voice")}</span>
                   </label>
                 </div>
               </div>
 
               <label className="block text-[11px] text-muted">
                 <div className="mb-1 flex justify-between">
-                  <span>Âm lượng giọng đọc</span>
+                  <span>{t("Âm lượng giọng đọc", "Voiceover volume")}</span>
                   <span className="font-mono">{Math.round(exportSettings.narrationVolume * 100)}%</span>
                 </div>
                 <input
@@ -662,7 +663,7 @@ export function StudioArtifactPanel({
               </label>
 
               <div>
-                <label className="mb-1 block text-[11px] text-muted">Đường dẫn file MP4</label>
+                <label className="mb-1 block text-[11px] text-muted">{t("Đường dẫn file MP4", "MP4 file path")}</label>
                 <div className="flex gap-2">
                   <input
                     value={exportSettings.outputPath}
@@ -674,7 +675,7 @@ export function StudioArtifactPanel({
                     onClick={onPickOutputPath}
                     className="shrink-0 rounded-md border border-line bg-hover px-2.5 py-1.5 text-[11px] text-ink"
                   >
-                    Chọn nơi lưu
+                    {t("Chọn nơi lưu", "Save as")}
                   </button>
                 </div>
               </div>
@@ -686,7 +687,7 @@ export function StudioArtifactPanel({
               onClick={onExportVideo}
               className="disabled:opacity-40 w-full rounded-lg bg-ink py-2.5 text-[12.5px] font-medium text-white hover:bg-ink/85"
             >
-              Xuất MP4 ({exportSettings.resolution.toUpperCase()} · {entitlements.hardwareAcceleration ? recommendedEncoder : "libx264"})
+              {t("Xuất MP4", "Export MP4")} ({exportSettings.resolution.toUpperCase()} · {entitlements.hardwareAcceleration ? recommendedEncoder : "libx264"})
             </button>
             {exportRefusal(entitlements, exportSettings.resolution) && (
               <p className="text-[11.5px] text-muted">{exportRefusal(entitlements, exportSettings.resolution)}</p>

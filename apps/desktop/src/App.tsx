@@ -3,10 +3,10 @@ import { APP_VERSION, PLAN_ENTITLEMENTS, type LangCode, type PlanEntitlements, t
 import { Film, WifiOff } from "lucide-react";
 import type { ChatActions } from "./components/ChatMenu";
 import { Composer } from "./components/Composer";
-import weaponMark from "./assets/weapon-mark.svg";
 import { ErlangMark } from "./components/ErlangMark";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FeedbackDialog, type FeedbackCategory } from "./components/FeedbackDialog";
+import { Greeting } from "./components/Greeting";
 import { Hound } from "./components/Hound";
 import { SeasonScene } from "./components/SeasonScene";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -1350,12 +1350,9 @@ export function App() {
             <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center-safe px-6 pb-10 [@media(max-height:420px)]:overflow-y-auto [@media(max-height:420px)]:pb-4">
               <SeasonScene scene={scene} />
               <div className="relative w-full max-w-[680px]">
-                {/* The greeting stays centred; the hound has the free space to its right */}
-                <div className="grid grid-cols-[minmax(92px,1fr)_auto_minmax(92px,1fr)] [@media(max-height:260px)]:hidden">
-                  <h1 className="col-start-2 flex items-center gap-3 pb-6 font-serif text-[34px] leading-tight tracking-[-0.02em]">
-                    <img src={weaponMark} alt="" className="h-14 shrink-0" />
-                    <span className="text-balance">{greeting}</span>
-                  </h1>
+                {/* The greeting stays centred. The hound needs 92 px to its right, less what is free beyond the composer */}
+                <div className="grid grid-cols-[minmax(var(--side),1fr)_auto_minmax(var(--side),1fr)] [--side:clamp(0px,432px-50cqw,92px)] [@media(max-height:260px)]:hidden">
+                  <Greeting text={greeting} />
                   <Hound />
                 </div>
                 {composer}

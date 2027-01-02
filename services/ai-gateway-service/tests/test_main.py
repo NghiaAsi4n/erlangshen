@@ -303,14 +303,40 @@ def test_dropped_voice_connection_is_retried(monkeypatch):
     monkeypatch.setattr(edge_tts, "Communicate", Communicate)
     pauses = []
     monkeypatch.setattr(main.time, "sleep", pauses.append)
-    succeeds_at = 5
+    succeeds_at = 7
     assert main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0) == b"half+rest"
     assert sum(pauses) >= 15  # long enough to outlast a short outage
     calls.clear()
     succeeds_at = 99
     with pytest.raises(main.ProviderError):
         main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0)
-    assert len(calls) == 5
+    assert len(calls) == 7
+
+
+def test_hanging_voice_connection_is_replaced(monkeypatch):
+    import asyncio
+
+    import edge_tts
+
+    calls = []
+
+    class Communicate:
+        def __init__(self, **options):
+            calls.append(options)
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"half"}
+            if len(calls) == 1:
+                await asyncio.sleep(60)
+            for _ in range(4):  # a long text takes longer than the limit, but never goes silent
+                await asyncio.sleep(0.1)
+                yield {"type": "audio", "data": b"+"}
+
+    monkeypatch.setattr(edge_tts, "Communicate", Communicate)
+    monkeypatch.setattr(main, "EDGE_TTS_SILENCE_SEC", 0.3)
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    assert main._edge_tts("Xin chào", "vi-VN-NamMinhNeural", 1.0) == b"half++++"
+    assert len(calls) == 2
 
 
 def test_voice_stops_at_the_first_scene_that_fails(monkeypatch, ledger):

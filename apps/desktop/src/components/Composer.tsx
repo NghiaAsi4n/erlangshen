@@ -94,7 +94,7 @@ export function Composer({
 
   return (
     <div className="w-full">
-      <div className="rounded-[20px] border border-[#dcdcd8] bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition-colors hover:bg-rail focus-within:border-[#c4c4bf]">
+      <div className="rounded-[20px] border border-edge bg-canvas p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.05)] transition-colors hover:bg-rail focus-within:border-[#c4c4bf]">
         <textarea
           rows={2}
           value={prompt}
@@ -176,7 +176,7 @@ export function Composer({
               aria-label={t("Gửi", "Send")}
               disabled={sending}
               onClick={() => onSend()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink text-white hover:bg-ink/85 disabled:bg-active disabled:text-faint"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink text-canvas hover:bg-ink/85 disabled:bg-active disabled:text-faint"
             >
               <ArrowUp className="h-4 w-4" />
             </button>

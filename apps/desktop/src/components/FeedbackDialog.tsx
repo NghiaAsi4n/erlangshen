@@ -71,7 +71,7 @@ export function FeedbackDialog({ onSend, onClose }: FeedbackDialogProps) {
             <button
               type="submit"
               disabled={state.step === "sending" || message.trim().length < 5}
-              className="rounded-lg bg-ink px-4 py-2 text-[13px] font-medium text-white hover:bg-ink/85 disabled:bg-active disabled:text-faint"
+              className="rounded-lg bg-ink px-4 py-2 text-[13px] font-medium text-canvas hover:bg-ink/85 disabled:bg-active disabled:text-faint"
             >
               {state.step === "sending" ? t("Đang gửi...", "Sending...") : t("Gửi", "Send")}
             </button>

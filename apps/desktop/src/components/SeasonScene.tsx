@@ -1,3 +1,4 @@
+import { reducedMotion } from "../prefs";
 import { useEffect, useRef } from "react";
 import { DROP_FRAMES, artPixel, branch, cloud, dot, drop, flyer, hanging, skyBody, type Ctx } from "../pixelArt";
 import type { DropKind, FallKind, Scene } from "../scene";
@@ -29,7 +30,7 @@ export function SeasonScene({ scene }: { scene: Scene }) {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext("2d")!;
     const draw = createPainter(scene);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = reducedMotion();
     let request = 0;
     let last = 0;
     let frame = 0;

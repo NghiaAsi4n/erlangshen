@@ -28,12 +28,14 @@ function savedLevel(): number {
  */
 export function useZoom() {
   const level = useRef(0);
+  const [current, setCurrent] = useState(0);
   /** The percentage to show for a moment after a change, or null. */
   const [percent, setPercent] = useState<number | null>(null);
   const hideTimer = useRef<number>(undefined);
 
   async function apply(next: number) {
     level.current = next;
+    setCurrent(next);
     const { getCurrentWebview } = await import("@tauri-apps/api/webview");
     await getCurrentWebview().setZoom(zoomFactor(next));
     localStorage.setItem(ZOOM_STORAGE_KEY, String(next));
@@ -65,5 +67,6 @@ export function useZoom() {
     };
   }, []);
 
-  return { percent, resetZoom: () => zoomTo(0).catch(console.error) };
+  const setLevel = (next: number) => void zoomTo(next).catch(console.error);
+  return { percent, level: current, setLevel, resetZoom: () => setLevel(0) };
 }

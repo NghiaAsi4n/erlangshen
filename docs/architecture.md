@@ -30,8 +30,9 @@ Steps 1 to 3 happen on the user's computer, and the film is never uploaded.
 2. The local engine writes down the dialogue with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or reads
    an `.srt` / `.vtt` file.
 3. The desktop app matches each line of dialogue to its scene.
-4. `ai-gateway-service` sends the scene times, notes and dialogue (text only) to the AI provider, which chooses the
-   scenes that fit the target duration and narrates them. A script costs 5 to 30 credits.
+4. `ai-gateway-service` sends the scene times, notes, dialogue and the user's request (text only) to the AI provider,
+   which chooses the scenes that fit the target duration and narrates them. A script costs 5 to 30 credits. Instructions
+   saved in the desktop settings are added to the request.
 5. The timeline keeps the chosen scenes. The voiceover is recorded per scene, and the export plays each recording when
    its scene starts. A script with a different number of paragraphs than selected scenes is read in one go from the
    start instead.
@@ -47,6 +48,11 @@ sign in. It then collects the token once and registers the computer as a license
 
 Every engine route except `/health` needs an `x-engine-token` header. The engine creates the token on first start in
 `%APPDATA%\ErlangShen\engine-token` (`~/ErlangShen/engine-token` elsewhere), and the desktop app reads it from there.
+
+## Desktop settings
+
+Appearance, instructions, notifications and break reminders are kept on the computer. The account, billing, usage,
+session and licensed computer pages read the server with the signed-in user's token.
 
 ## Where plans are enforced
 

@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "@fontsource-variable/source-serif-4/opsz.css";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --color-canvas: #fefefe;
   --color-rail: #fafafa;
@@ -20,6 +22,41 @@
 
 :root {
   color-scheme: light;
+  --transcript: 720px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #262624;
+  --color-rail: #1f1e1d;
+  --color-hover: #33332f;
+  --color-active: #42423d;
+  --color-line: #3a3a36;
+  --color-edge: #4a4a45;
+  --color-ink: #ececea;
+  --color-muted: #bdbbb4;
+  --color-faint: #9b9992;
+  --color-link: #7ea6e8;
+  --color-danger: #f28b82;
+}
+
+:root[data-font="serif"] {
+  --font-sans: var(--font-serif);
+}
+
+:root[data-font="system"] {
+  --font-sans: system-ui, sans-serif;
+}
+
+:root[data-width="wide"] {
+  --transcript: 960px;
+}
+
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 html,

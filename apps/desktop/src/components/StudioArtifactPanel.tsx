@@ -312,7 +312,7 @@ export function StudioArtifactPanel({
                   type="button"
                   disabled={busy}
                   onClick={onDetectScenes}
-                  className="disabled:opacity-40 rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
+                  className="disabled:opacity-40 rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-medium text-canvas hover:bg-ink/85"
                 >
                   {t("Tách cảnh", "Detect scenes")}
                 </button>
@@ -338,7 +338,7 @@ export function StudioArtifactPanel({
                   disabled={busy || !videoPath}
                   onClick={onRecognizeDialogue}
                   data-tip={t("Nhận dạng ngay trên máy này. Lần đầu cần tải bộ nhận dạng khoảng 500 MB.", "Runs on this computer. The first time, it downloads a recogniser of about 500 MB.")}
-                  className="rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-white hover:bg-ink/85 disabled:opacity-40"
+                  className="rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-canvas hover:bg-ink/85 disabled:opacity-40"
                 >
                   {t("Nghe lời thoại", "Listen to dialogue")}
                 </button>
@@ -490,7 +490,7 @@ export function StudioArtifactPanel({
                 type="button"
                 disabled={busy}
                 onClick={onGenerateScript}
-                className="disabled:opacity-40 rounded-md bg-ink px-3 py-1 text-[11.5px] font-medium text-white hover:bg-ink/85"
+                className="disabled:opacity-40 rounded-md bg-ink px-3 py-1 text-[11.5px] font-medium text-canvas hover:bg-ink/85"
               >
                 {t("Viết kịch bản", "Write script")}
               </button>
@@ -550,7 +550,7 @@ export function StudioArtifactPanel({
               type="button"
               disabled={busy}
               onClick={onSynthesizeVoice}
-              className="disabled:opacity-40 inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-[12.5px] font-medium text-white hover:bg-ink/85"
+              className="disabled:opacity-40 inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-[12.5px] font-medium text-canvas hover:bg-ink/85"
             >
               <Play className="h-3.5 w-3.5" />
               {t("Tạo giọng đọc", "Create voiceover")} ({voiceProvider})
@@ -685,7 +685,7 @@ export function StudioArtifactPanel({
               type="button"
               disabled={busy}
               onClick={onExportVideo}
-              className="disabled:opacity-40 w-full rounded-lg bg-ink py-2.5 text-[12.5px] font-medium text-white hover:bg-ink/85"
+              className="disabled:opacity-40 w-full rounded-lg bg-ink py-2.5 text-[12.5px] font-medium text-canvas hover:bg-ink/85"
             >
               {t("Xuất MP4", "Export MP4")} ({exportSettings.resolution.toUpperCase()} · {entitlements.hardwareAcceleration ? recommendedEncoder : "libx264"})
             </button>

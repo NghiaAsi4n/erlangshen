@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import sprite from "../assets/hound.png";
+import { reducedMotion } from "../prefs";
 import { useArtPixel } from "./PixelMark";
 
 const FRAME = { width: 40, height: 37, count: 12 };
@@ -19,7 +20,7 @@ export function Hound() {
   const height = FRAME.height * pixel;
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion()) return;
     let at = 1;
     let timer = window.setTimeout(run, 5000);
 

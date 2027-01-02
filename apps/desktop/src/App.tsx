@@ -10,7 +10,7 @@ import { Greeting } from "./components/Greeting";
 import { Hound } from "./components/Hound";
 import { savedMark, type Mark } from "./components/PixelMark";
 import { SeasonScene } from "./components/SeasonScene";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { SettingsDialog, type SettingsPage } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { sidebarWidth } from "./components/SidebarResizer";
 import { Tooltips } from "./components/Tooltips";
@@ -19,6 +19,7 @@ import { StudioArtifactPanel } from "./components/StudioArtifactPanel";
 import { TitleBar } from "./components/TitleBar";
 import { pickGreeting } from "./greeting";
 import { useZoom } from "./zoom";
+import { announceDone, isQuiet, parsePrefs, PREFS_STORAGE_KEY, type Prefs } from "./prefs";
 import { getLang, locale, retranslate, setLang, t } from "./i18n";
 import { exportRefusal, firstChat, isOlderVersion, localizeProject, modelLabel, narrationByScene, patchChat, readIntent, sceneDialogue, takeChat, withOpenChat, withUniqueIds, type Quota } from "./studio";
 import { sceneOn } from "./scene";
@@ -191,7 +192,46 @@ export function App() {
   const [activeProjectId, setActiveProjectId] = useState(() => loadInitialProjects()[0].id);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => firstChat(loadInitialProjects()[0]).id);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const { percent: zoomPercent, resetZoom } = useZoom();
+  const { percent: zoomPercent, resetZoom, level: zoomLevel, setLevel: setZoomLevel } = useZoom();
+  const [prefs, setPrefs] = useState(() => parsePrefs(localStorage.getItem(PREFS_STORAGE_KEY)));
+  const changePrefs = (patch: Partial<Prefs>) => setPrefs((prev) => ({ ...prev, ...patch }));
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("account");
+  function openSettings(page?: SettingsPage) {
+    if (page) setSettingsPage(page);
+    setDialog("settings");
+  }
+  useEffect(() => {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const root = document.documentElement;
+    const apply = () => {
+      root.dataset.theme = prefs.theme === "system" ? (dark.matches ? "dark" : "light") : prefs.theme;
+    };
+    apply();
+    Object.assign(root.dataset, { font: prefs.font, width: prefs.width, motion: prefs.motion });
+    dark.addEventListener("change", apply);
+    return () => dark.removeEventListener("change", apply);
+  }, [prefs]);
+
+  /** A break or quiet hours suggestion that is on screen. */
+  const [nudge, setNudge] = useState<"break" | "quiet" | null>(null);
+  useEffect(() => {
+    let since = Date.now();
+    let quietSeen = false;
+    const check = () => {
+      const quiet = isQuiet(prefs, new Date());
+      if (quiet && !quietSeen) setNudge("quiet");
+      quietSeen = quiet;
+      if (prefs.breakMinutes && Date.now() - since >= prefs.breakMinutes * 60_000) {
+        since = Date.now();
+        setNudge("break");
+      }
+    };
+    setNudge(null);
+    check();
+    const timer = window.setInterval(check, 60_000);
+    return () => window.clearInterval(timer);
+  }, [prefs.breakMinutes, prefs.quietDays, prefs.quietFrom, prefs.quietTo]);
   // Zoomed in far, the sidebar would leave no room for the chat, so it is away until there is room again
   useEffect(() => {
     let narrow = false;
@@ -393,7 +433,7 @@ export function App() {
     const send = () =>
       fetch(`${API_BASE}${path}`, {
         ...init,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY)}` },
+        headers: { ...init.headers, "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY)}` },
       });
     if (!localStorage.getItem(TOKEN_STORAGE_KEY)) throw new Error(t("Hãy đăng nhập để dùng tính năng này.", "Sign in to use this feature."));
     const res = await send();
@@ -411,6 +451,10 @@ export function App() {
     localStorage.setItem(TOKEN_STORAGE_KEY, access_token);
     setAccessToken(access_token);
     return send();
+  }
+
+  async function api<T>(path: string, init?: RequestInit): Promise<T> {
+    return readJson<T>(await apiFetch(path, init), t("Không thực hiện được", "That did not work"));
   }
 
   /** Asks the server each time, so a changed plan counts at once and an unreachable server means no. */
@@ -530,7 +574,7 @@ export function App() {
   }, [models.length]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (prefs.scrollOnSend) endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeChat?.messages.length]);
 
   useEffect(() => {
@@ -810,6 +854,7 @@ export function App() {
       busyRef.current = false;
       setBusyChatId(null);
       setBusyStep("");
+      void announceDone(prefs);
     }
   }
 
@@ -1027,7 +1072,7 @@ export function App() {
           summary: s.summary.slice(0, 1000),
           transcript: sceneDialogue(s, dialogue),
         })),
-        custom_prompt: customPrompt.slice(0, 4000),
+        custom_prompt: [prefs.instructions.trim(), customPrompt].filter(Boolean).join("\n\n").slice(0, 4000),
       }),
     });
     const data = await readJson<{
@@ -1281,15 +1326,28 @@ export function App() {
       setBusyChatId(null);
       setBusyStep("");
       if (shownChatId.current !== activeChat.id) updateActiveChat((c) => ({ ...c, unread: true }));
+      void announceDone(prefs);
     }
+  }
+
+  function exportAllData() {
+    const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), projects }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "erlangshen-data.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setDialog(null);
+    setNotice(t(`Đang lưu ${a.download} vào thư mục Downloads của bạn.`, `Saving ${a.download} to your Downloads folder.`));
   }
 
   const isEmptyChat = activeChat.messages.length === 0;
   const south = weatherCity !== null && WEATHER_CITIES[weatherCity].south;
   // A new line for each chat, not for each render
   const greeting = useMemo(
-    () => pickGreeting({ now: new Date(), name: userLabel?.split("@")[0], weather, south, lang }),
-    [activeChat.id, userLabel, weather, south, lang],
+    () => pickGreeting({ now: new Date(), name: prefs.greetByName ? prefs.callName.trim() || userLabel?.split("@")[0] : undefined, weather, south, lang }),
+    [activeChat.id, userLabel, prefs.greetByName, prefs.callName, weather, south, lang],
   );
   const scene = useMemo(() => sceneOn(new Date(), south), [activeChat.id, south]);
 
@@ -1351,17 +1409,35 @@ export function App() {
       />
       {dialog === "settings" && (
         <SettingsDialog
+          page={settingsPage}
+          onChangePage={setSettingsPage}
+          api={api}
+          apiBase={API_BASE}
+          signedIn={accessToken !== null}
+          prefs={prefs}
+          onChangePrefs={changePrefs}
+          refreshToken={() => localStorage.getItem(REFRESH_STORAGE_KEY) ?? ""}
+          onRenamed={(name) => {
+            localStorage.setItem(USER_STORAGE_KEY, name);
+            setUserLabel(name);
+          }}
+          onLogin={() => {
+            setDialog(null);
+            startDesktopLogin();
+          }}
+          onSignOut={signOut}
           engine={engine}
-          quota={quota}
+          models={models}
           hwid={hwid}
           weatherCity={weatherCity}
           mark={mark}
-          apiBase={API_BASE}
+          zoom={"__TAURI_INTERNALS__" in window ? { level: zoomLevel, set: setZoomLevel } : null}
           onChangeLang={changeLang}
           onChangeWeatherCity={changeWeatherCity}
           onChangeMark={changeMark}
           onRefreshEngine={probeEngine}
           onOpenWeb={openWeb}
+          onExportData={exportAllData}
           onClose={() => setDialog(null)}
         />
       )}
@@ -1400,7 +1476,7 @@ export function App() {
             quota={quota}
             authStatus={authStatus}
             onChangeLang={changeLang}
-            onOpenSettings={() => setDialog("settings")}
+            onOpenSettings={openSettings}
             onOpenFeedback={() => setDialog("feedback")}
             onOpenWeb={openWeb}
             onSelectChat={handleSelectChat}
@@ -1417,9 +1493,20 @@ export function App() {
 
         <main className="flex min-w-0 flex-1 flex-col">
           {offlineBanner && (
-            <div role="alert" className="mx-6 mt-2 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
+            <div role="alert" className="mx-6 mt-2 flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 break-words">{offlineBanner}</span>
+            </div>
+          )}
+
+          {nudge && (
+            <div role="status" className="mx-6 mt-2 flex items-center gap-3 rounded-xl border border-line bg-hover px-4 py-2.5 text-[13px]">
+              <span className="min-w-0 flex-1">
+                {nudge === "break"
+                  ? t("Bạn đã làm khá lâu rồi. Nghỉ vài phút nhé.", "You have been at it for a while. Take a short break.")
+                  : t("Đang trong giờ yên tĩnh của bạn. Phim vẫn đợi được đến mai.", "These are your quiet hours. The film can wait until tomorrow.")}
+              </span>
+              <button type="button" onClick={() => setNudge(null)} className="shrink-0 rounded-lg px-2 py-1 hover:bg-active">{t("Bỏ qua", "Dismiss")}</button>
             </div>
           )}
 
@@ -1431,12 +1518,12 @@ export function App() {
 
           {isEmptyChat ? (
             <div className="@container relative flex min-h-0 flex-1 flex-col items-center justify-center-safe px-6 pb-10 [@media(max-height:420px)]:overflow-y-auto [@media(max-height:420px)]:pb-4">
-              <SeasonScene scene={scene} />
+              <SeasonScene key={prefs.motion} scene={scene} />
               <div className="relative w-full max-w-[720px]">
                 {/* The greeting stays centred. The hound needs 78 px to its right, less what is free beyond the composer */}
                 <div className="grid grid-cols-[minmax(var(--side),1fr)_auto_minmax(var(--side),1fr)] [--side:clamp(0px,438px-50cqw,78px)] [@media(max-height:260px)]:hidden">
-                  <Greeting text={greeting} mark={mark} onChangeMark={() => setDialog("settings")} />
-                  <Hound />
+                  <Greeting text={greeting} mark={mark} onChangeMark={() => openSettings("appearance")} />
+                  <Hound key={prefs.motion} />
                 </div>
                 {composer}
               </div>
@@ -1444,7 +1531,7 @@ export function App() {
           ) : (
             <>
               <div className="min-h-0 flex-1 overflow-y-auto px-6">
-                <div className="mx-auto max-w-[720px] space-y-6 py-6">
+                <div className="mx-auto max-w-(--transcript) space-y-6 py-6">
                   {activeChat.messages.map((m) => (
                     <div key={m.id} id={m.id} className={`flex scroll-mt-4 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                       <div
@@ -1483,7 +1570,7 @@ export function App() {
                 </div>
               </div>
               <div className="shrink-0 px-6 pt-2 pb-3">
-                <div className="mx-auto max-w-[720px]">{composer}</div>
+                <div className="mx-auto max-w-(--transcript)">{composer}</div>
               </div>
             </>
           )}

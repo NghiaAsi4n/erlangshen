@@ -69,6 +69,22 @@ fn open_external_url(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Shows the folder with this app's projects in the file manager.
+#[tauri::command]
+fn open_data_folder() -> Result<(), String> {
+    let dir = app_data_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // Not waited for: explorer reports failure even when it opened the folder
+    Command::new(program).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Held while a file dialog is open, so a second click cannot stack another one on top of it.
@@ -185,6 +201,7 @@ pub fn run() {
             get_machine_hwid,
             get_engine_token,
             open_external_url,
+            open_data_folder,
             pick_video_file,
             pick_subtitle_file,
             pick_save_path,

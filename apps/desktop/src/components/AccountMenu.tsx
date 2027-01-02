@@ -22,7 +22,8 @@ export interface AccountMenuProps {
   quota: Quota | null;
   authStatus: string | null;
   onChangeLang: (lang: LangCode) => void;
-  onOpenSettings: () => void;
+  /** Without a page, the one shown last. */
+  onOpenSettings: (page?: "usage") => void;
   onOpenFeedback: () => void;
   /** Opens a page of the website in the browser. */
   onOpenWeb: (path: string) => void;
@@ -50,7 +51,7 @@ export function AccountMenu({
       className="min-w-0 flex-1"
       trigger={
         <>
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[10px] font-semibold text-white">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[10px] font-semibold text-canvas">
             {userLabel ? userLabel.slice(0, 2).toUpperCase() : <LogIn className="h-3 w-3" />}
           </span>
           <span className="min-w-0 flex-1 truncate">
@@ -76,13 +77,13 @@ export function AccountMenu({
           <>
             <div className="truncate px-2.5 pt-1.5 pb-1 text-[14px]/5 text-faint">{userEmail ?? userLabel ?? t("Chưa đăng nhập", "Not signed in")}</div>
             {authStatus && <div role="status" className="px-2.5 pb-1 text-[12px] text-faint">{authStatus}</div>}
-            <MenuItem icon={Settings} label={t("Cài đặt", "Settings")} trailing="Ctrl+," onClick={run(onOpenSettings)} />
+            <MenuItem icon={Settings} label={t("Cài đặt", "Settings")} trailing="Ctrl+," onClick={run(() => onOpenSettings())} />
             {usage && (
               <MenuItem
                 icon={Gauge}
                 label={t("Mức sử dụng", "Usage")}
                 trailing={`${usage.percent}% · ${t("đặt lại", "resets")} ${usage.resets}`}
-                onClick={run(onOpenSettings)}
+                onClick={run(() => onOpenSettings("usage"))}
               />
             )}
             <MenuSub icon={Globe} label={t("Ngôn ngữ", "Language")}>

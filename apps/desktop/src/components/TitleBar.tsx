@@ -5,7 +5,6 @@ import {
   Copy,
   Download,
   FolderPlus,
-  Laptop,
   List,
   Menu as MenuIcon,
   Minus,
@@ -75,8 +74,6 @@ interface TitleBarProps {
   projects: StudioProject[];
   chatActions: ChatActions;
   busyChatId: string | null;
-  engineOnline: boolean;
-  onRefreshEngine: () => void;
   sidebarOpen: boolean;
   studioOpen: boolean;
   canGoBack: boolean;
@@ -97,8 +94,6 @@ export function TitleBar({
   projects,
   chatActions,
   busyChatId,
-  engineOnline,
-  onRefreshEngine,
   sidebarOpen,
   studioOpen,
   canGoBack,
@@ -115,7 +110,6 @@ export function TitleBar({
   /** The chat being renamed, so that switching chats ends it. */
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const questions = chat.messages.filter((m) => m.role === "user");
-  const engineLabel = `Local Engine: ${engineOnline ? t("đang chạy", "running") : t("chưa kết nối", "not connected")}`;
   const shareHint = t("Xuất file .esproj để gửi cho người khác", "Export an .esproj file to send to someone");
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center select-none">
@@ -170,10 +164,6 @@ export function TitleBar({
           busy={chat.id === busyChatId}
           onRename={() => setRenamingId(chat.id)}
         />
-        <button type="button" title={engineLabel} aria-label={engineLabel} onClick={onRefreshEngine} className={`${ICON_BUTTON} relative`}>
-          <Laptop className="h-4 w-4" />
-          <span className={`absolute top-1.5 right-1 h-2 w-2 rounded-full border border-canvas ${engineOnline ? "bg-emerald-600" : "bg-amber-500"}`} />
-        </button>
       </div>
 
       <button type="button" title={shareHint} onClick={onExport} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink hover:bg-hover">

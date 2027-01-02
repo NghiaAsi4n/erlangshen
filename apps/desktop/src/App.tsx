@@ -1213,8 +1213,6 @@ export function App() {
         projects={projects}
         chatActions={chatActions}
         busyChatId={busyChatId}
-        engineOnline={engine.online}
-        onRefreshEngine={probeEngine}
         sidebarOpen={sidebarOpen}
         studioOpen={artifactOpen}
         canGoBack={historyTarget(-1) >= 0}

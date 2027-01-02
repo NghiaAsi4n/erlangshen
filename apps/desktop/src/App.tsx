@@ -4,6 +4,7 @@ import { Film, WifiOff } from "lucide-react";
 import type { ChatActions } from "./components/ChatMenu";
 import { Composer } from "./components/Composer";
 import { ErlangMark } from "./components/ErlangMark";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FeedbackDialog, type FeedbackCategory } from "./components/FeedbackDialog";
 import { Hound } from "./components/Hound";
 import { SeasonScene } from "./components/SeasonScene";
@@ -232,6 +233,8 @@ export function App() {
     return () => clearTimeout(timer);
   }, [notice]);
   const [lang, setLangState] = useState(getLang);
+  /** What the user is asked to confirm deleting. Only the id, because a running job may change it meanwhile. */
+  const [deleting, setDeleting] = useState<{ kind: "chat" | "project"; id: string } | null>(null);
   const [dialog, setDialog] = useState<"settings" | "feedback" | null>(null);
 
   const [voices, setVoices] = useState<VoiceOption[]>(DEFAULT_VOICES);
@@ -514,7 +517,7 @@ export function App() {
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && ["n", "k"].includes(e.key.toLowerCase())) {
         e.preventDefault(); // the web view would open a window of its own
-        if (e.repeat || dialog) return;
+        if (e.repeat || dialog || deleting) return;
         if (e.key.toLowerCase() === "n") handleNewChat();
         else {
           setSidebarOpen(true);
@@ -574,11 +577,7 @@ export function App() {
     onPatchChat: (chatId, patch) => setProjects((prev) => patchChat(prev, chatId, (c) => ({ ...c, ...patch }))),
     onArchiveChat: (chatId, archived) => applyChatChange(patchChat(projects, chatId, (c) => ({ ...c, archived, pinned: false }))),
     onMoveChat: (chatId, projectId) => applyChatChange(takeChat(projects, chatId, projectId)),
-    onDeleteChat: (chatId) => {
-      const title = projects.flatMap((p) => p.chats).find((c) => c.id === chatId)?.title ?? "";
-      if (!window.confirm(t(`Xoá phiên "${title}"? Không thể hoàn tác.`, `Delete the session "${title}"? This cannot be undone.`))) return;
-      applyChatChange(takeChat(projects, chatId));
-    },
+    onDeleteChat: (id) => setDeleting({ kind: "chat", id }),
   };
 
   function handleSelectChat(projectId: string, chatId: string) {
@@ -652,8 +651,6 @@ export function App() {
 
   function handleDeleteProject(projectId: string) {
     if (projects.length <= 1) return;
-    const name = projects.find((p) => p.id === projectId)?.name ?? "";
-    if (!window.confirm(t(`Xoá dự án "${name}"? Không thể hoàn tác.`, `Delete the project "${name}"? This cannot be undone.`))) return;
     const remaining = projects.filter((p) => p.id !== projectId);
     setProjects(remaining);
     if (activeProjectId === projectId) {
@@ -1284,6 +1281,18 @@ export function App() {
         />
       )}
       {zoomPercent !== null && <ZoomToast percent={zoomPercent} onReset={resetZoom} />}
+      {deleting && (
+        <ConfirmDialog
+          title={deleting.kind === "chat" ? t("Xoá phiên?", "Delete session?") : t("Xoá dự án?", "Delete project?")}
+          message={
+            deleting.kind === "chat"
+              ? t("Phiên này sẽ bị xoá vĩnh viễn. Không thể hoàn tác.", "This session will be permanently deleted. This can’t be undone.")
+              : t("Dự án này và mọi phiên trong đó sẽ bị xoá vĩnh viễn. Không thể hoàn tác.", "This project and all its sessions will be permanently deleted. This can’t be undone.")
+          }
+          onConfirm={() => (deleting.kind === "chat" ? applyChatChange(takeChat(projects, deleting.id)) : handleDeleteProject(deleting.id))}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {dialog === "feedback" && <FeedbackDialog onSend={sendFeedback} onClose={() => setDialog(null)} />}
 
       <div className="flex min-h-0 flex-1">
@@ -1311,7 +1320,7 @@ export function App() {
             onSelectChat={handleSelectChat}
             onNewChat={handleNewChat}
             onNewProject={handleNewProject}
-            onDeleteProject={handleDeleteProject}
+            onDeleteProject={(id) => setDeleting({ kind: "project", id })}
             onExport={handleExportEsproj}
             onImport={() => importRef.current?.click()}
             onDesktopLogin={startDesktopLogin}
